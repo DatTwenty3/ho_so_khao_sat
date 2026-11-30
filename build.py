@@ -12,16 +12,23 @@ from pathlib import Path
 WEB = Path(__file__).resolve().parent
 
 
-def assets(folder, sample):
+def assets(folder, sample, geo_sample):
     return {
         "nk": folder / "nhat-ky.docx",
         "bb": folder / "bien-ban-nghiem-thu.docx",
         "sample": sample,
+        # Khảo sát địa chất
+        "dcNk": folder / "dc-nhat-ky.docx",
+        "dcBb": folder / "dc-bien-ban.docx",
+        "dcBia": folder / "dc-bia.docx",
+        "dcTtc": folder / "dc-thong-tin-chung.docx",
+        "dcSample": geo_sample,
     }
 
 
-PUBLIC = assets(WEB / "mau", WEB / "mau" / "lich-mau.xlsx")
-LOCAL = assets(WEB / "mau-that", WEB.parent / "5. NHAT KY KS.xlsx")
+PUBLIC = assets(WEB / "mau", WEB / "mau" / "lich-mau.xlsx", WEB / "mau" / "lich-mau-dia-chat.xlsx")
+LOCAL = assets(WEB / "mau-that", WEB.parent / "5. NHAT KY KS.xlsx",
+               WEB.parent / "khao sat dia chat" / "5. NHAT KY KSDC.xlsx")
 
 
 def build(files, name):
@@ -30,7 +37,7 @@ def build(files, name):
     html = (src / "index.html").read_text(encoding="utf-8")
     parts = {
         "/*__ASSETS__*/": "const ASSETS = " + json.dumps(data) + ";",
-        "/*__CORE__*/": "\n".join((src / n).read_text(encoding="utf-8") for n in ("core.js", "info.js")),
+        "/*__CORE__*/": "\n".join((src / n).read_text(encoding="utf-8") for n in ("core.js", "info.js", "geo.js")),
         "/*__APP__*/": (src / "app.js").read_text(encoding="utf-8"),
     }
     for marker, code in parts.items():

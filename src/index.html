@@ -42,7 +42,8 @@
   header { background:var(--card); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:5; }
   .wrap { max-width:1240px; margin:0 auto; padding:0 20px; }
   .top { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; justify-content:space-between; padding-top:12px; padding-bottom:10px; }
-  .brand { display:flex; gap:12px; align-items:center; }
+  .brand { display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+  #mode { margin-left:4px; font-weight:600; }
   .logo { width:40px; height:40px; border-radius:10px; background:linear-gradient(135deg,#2457d6,#12805c); color:#fff; display:grid; place-items:center; flex:none; }
   .logo .ic { width:24px; height:24px; }
   .brand h1 { font-size:17px; line-height:1.25; }
@@ -219,6 +220,10 @@
     <div class="brand">
       <div class="logo"><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg></div>
       <div><h1>Hồ sơ khảo sát</h1><p id="summary">Nhật ký và biên bản nghiệm thu từ lịch công việc</p></div>
+      <div class="seg" id="mode" role="group" aria-label="Loại hồ sơ">
+        <button data-mode="dh" class="on">Địa hình</button>
+        <button data-mode="dc">Địa chất</button>
+      </div>
     </div>
     <div class="actions" id="actions">
       <button class="btn" id="loadSample"><svg class="ic" aria-hidden="true"><use href="#i-sparkles"/></svg>Tải dữ liệu mẫu</button>
@@ -282,7 +287,7 @@
       <span class="spacer"></span>
       <button class="btn" data-add><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>Thêm ngày</button>
     </div>
-    <p class="hint">Mỗi công việc một dòng, bắt đầu bằng “-”. Khối lượng ghi kèm đơn vị, cùng thứ tự với công việc (ví dụ <b>30 điểm</b>, <b>7,5 km</b>).</p>
+    <p class="hint" id="schedHint"></p>
     <div class="card scroll sched-wrap"><table class="sched">
       <thead><tr><th style="width:44px">STT</th><th style="width:158px">Ngày</th><th style="width:136px">Hồ sơ</th><th>Đối tượng kiểm tra / thành phần nghiệm thu</th><th style="width:130px">KL thực hiện</th><th style="width:70px"></th></tr></thead>
       <tbody id="rows"></tbody>

@@ -83,7 +83,8 @@ function serializeXml(doc) {
 }
 
 /* ---------- Đọc Excel ---------- */
-async function readXlsx(buf) {
+/* Trả về mọi sheet theo thứ tự: [{ name, rows: [{ A: giá trị, B: … }] }]. */
+async function readSheets(buf) {
   const files = await unzip(buf);
   const all = (node, tag) => [...node.getElementsByTagNameNS('*', tag)];
   const shared = files.has('xl/sharedStrings.xml')
@@ -91,11 +92,18 @@ async function readXlsx(buf) {
         all(si, 't').filter(t => t.parentNode.localName !== 'rPh').map(t => t.textContent).join(''))
     : [];
   const wb = parseXml(files.get('xl/workbook.xml'));
-  const rid = all(wb, 'sheet')[0].getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
-  const rel = all(parseXml(files.get('xl/_rels/workbook.xml.rels')), 'Relationship').find(r => r.getAttribute('Id') === rid);
-  const path = rel.getAttribute('Target').replace(/^\/?(xl\/)?/, 'xl/');
+  const rels = all(parseXml(files.get('xl/_rels/workbook.xml.rels')), 'Relationship');
+  return all(wb, 'sheet').map(sheet => {
+    const rid = sheet.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+    const path = rels.find(r => r.getAttribute('Id') === rid).getAttribute('Target').replace(/^\/?(xl\/)?/, 'xl/');
+    return { name: sheet.getAttribute('name'), rows: sheetRows(parseXml(files.get(path)), shared, all) };
+  });
+}
+const readXlsx = async buf => (await readSheets(buf))[0].rows;
+
+function sheetRows(xml, shared, all) {
   const rows = [];
-  for (const row of all(parseXml(files.get(path)), 'row')) {
+  for (const row of all(xml, 'row')) {
     const cells = {};
     for (const c of all(row, 'c')) {
       const col = c.getAttribute('r').replace(/\d+/g, ''), t = c.getAttribute('t');
@@ -337,16 +345,17 @@ const need = (x, what) => {
 const dmy = iso => iso.split('-').reverse().join('/');
 const longDate = iso => { const [, m, d] = iso.split('-'); return `ngày ${d} tháng ${m} năm`; };
 
-function fillDiaryXml(doc, row) {
+function fillDiaryXml(doc, row, items = dayItems(row)) {
   const body = doc.getElementsByTagNameNS(W, 'body')[0];
   const time = need(kids(body, 'p').find(p => textOf(p).includes('Thời gian') && hlRuns(p).length), 'Thời gian');
   fillPara(time, dmy(row.date));
   const table = need(kids(body, 'tbl').find(t => textOf(t).includes('Nội dung công việc')), 'bảng khối lượng');
   const data = need(kids(table, 'tr').slice(1), 'dòng mẫu của bảng');
-  const items = dayItems(row);
   fillRows(table, data[data.length - 1], data,
     (items.length ? items : [{ name: '', unit: '', qty: '' }]).map((it, i) => [String(i + 1), it.name, it.unit, it.qty]));
 }
+
+fillDiaryXml.kind = 'nk';              // loại mẫu, để thế "Thông tin chung" đúng chỗ
 
 /* Thay nhóm 1 của regex bằng value, kể cả khi chuỗi bị Word cắt ra nhiều run. */
 function replaceAcross(ts, regex, value) {
@@ -441,7 +450,7 @@ function stripHighlight(doc) {
 /* Thế nội dung hồ sơ, rồi thông tin chung người dùng đã sửa. */
 function render(doc, fill, data, opt) {
   fill(doc, data);
-  if (opt.info) applyInfo(doc, fill === fillDiaryXml ? 'nk' : 'bb', opt.info);
+  if (opt.info) applyInfo(doc, fill.kind || 'bb', opt.info);
   if (opt.noHighlight) stripHighlight(doc);
 }
 

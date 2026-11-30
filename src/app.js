@@ -1,15 +1,26 @@
 /* Giao diện. */
 'use strict';
 
-const KEY = 'hoso-khaosat-v1';
 const $ = id => document.getElementById(id);
 const $$ = sel => [...document.querySelectorAll(sel)];
 const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer;
-const BUILTIN = { nk: b64(ASSETS.nk), bb: b64(ASSETS.bb) };
-const templates = { ...BUILTIN };
-const tplNames = { nk: null, bb: null };
 
-const blank = () => ({ schedule: [], edits: {}, info: {}, convert: true, noHighlight: true, dirty: false, savedAt: null });
+/* Hai loại hồ sơ, mỗi loại có mẫu, dữ liệu mẫu và phiên tự lưu riêng. file: đuôi tên file tải xuống. */
+const MODES = {
+  dh: { key: 'hoso-khaosat-v1', label: 'địa hình', file: '', sample: ASSETS.sample,
+        builtin: { nk: b64(ASSETS.nk), bb: b64(ASSETS.bb) } },
+  dc: { key: 'hoso-khaosat-dc-v1', label: 'địa chất', file: '-dia-chat', sample: ASSETS.dcSample,
+        builtin: { nk: b64(ASSETS.dcNk), bb: b64(ASSETS.dcBb) } },
+};
+const MODE_KEY = 'hoso-khaosat-mode';
+let mode = 'dh';
+try { if (localStorage.getItem(MODE_KEY) === 'dc') mode = 'dc'; } catch { /* mặc định địa hình */ }
+const geo = () => mode === 'dc';
+const stash = {};                    // việc đang làm của chế độ không hiển thị
+let templates = { ...MODES[mode].builtin };
+let tplNames = { nk: null, bb: null };
+
+const blank = () => ({ schedule: [], holes: {}, edits: {}, info: {}, convert: true, noHighlight: true, dirty: false, savedAt: null });
 let state = blank();
 let previous = null;                 // phiên đã tự lưu, chỉ nạp khi người dùng bấm "Tiếp tục"
 let tab = 'lich', filter = 'all', selected = null;
@@ -57,7 +68,7 @@ function persist() {
   try {
     if (state.schedule.length) {
       state.savedAt = new Date().toISOString();
-      localStorage.setItem(KEY, JSON.stringify(state));
+      localStorage.setItem(MODES[mode].key, JSON.stringify(state));
       previous = null;
     }
   } catch { toast('Trình duyệt không cho tự lưu — hãy bấm "Lưu".', { error: true }); }
@@ -80,14 +91,19 @@ async function run(fn) {
    và hai dòng giống hệt nhau vẫn tách riêng. */
 const editKey = row => row.id;
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const ownedBy = (key, id) => key === id || key.startsWith(id + '|');
 /* Cấp mã cho dòng chưa có. Bản lưu cũ khoá biên bản sửa tay theo "ngày|nội dung": chuyển sang mã. */
 function withIds(data) {
   const old = data.edits || {}, edits = {}, used = new Set();
   const schedule = data.schedule.map(row => {
     const id = row.id && !used.has(row.id) ? row.id : newId();
     used.add(id);
-    const edit = old[row.id] ?? old[row.date + '|' + row.content];
-    if (edit) edits[id] = structuredClone(edit);
+    if (row.id) {
+      for (const [k, v] of Object.entries(old)) if (ownedBy(k, row.id)) edits[id + k.slice(row.id.length)] = structuredClone(v);
+    } else {
+      const edit = old[row.date + '|' + row.content];
+      if (edit) edits[id] = structuredClone(edit);
+    }
     return { ...row, id };
   });
   return { ...data, schedule, edits };
@@ -98,47 +114,66 @@ function dateWarning(i) {
   const before = state.schedule.slice(0, i).reverse().find(r => r.date);
   return date && before && date < before.date ? 'Sớm hơn dòng trên' : '';
 }
-const qtyWarning = i => qtyMismatch(state.schedule[i]) ? 'Lệch số dòng công việc' : '';
+const qtyWarning = i => geo() ? geoRowWarning(state.schedule[i]) : qtyMismatch(state.schedule[i]) ? 'Lệch số dòng công việc' : '';
+const diaryRows = () => state.schedule.filter(r => r.nk && r.date);
+const diaryItems = row => geo() ? geoDayItems(row) : dayItems(row);
+const diaryFill = () => geo() ? fillGeoDiaryXml : fillDiaryXml;
+/* Mỗi biên bản: { key, i (dòng lịch), type }. Địa chất có nhiều biên bản trên một ngày. */
+const recordRefs = () => geo() ? geoRefs(state.schedule)
+  : state.schedule.flatMap((row, i) => row.nt && row.date ? [{ key: row.id, i, type: 'NT' }] : []);
+const suggest = ref => geo() ? geoSuggest(state, ref) : suggestRecord(state.schedule, ref.i, state);
 /* Số biên bản theo thứ tự dòng nghiệm thu, trừ khi người dùng tự gõ số khác. Bản sửa lưu từ trước
    không có cờ numberEdited: '02' khi đó là số mặc định nên cũng thay theo STT. */
-function record(i) {
-  const edit = state.edits[editKey(state.schedule[i])];
-  const auto = suggestRecord(state.schedule, i, state);
+function record(ref) {
+  const edit = state.edits[ref.key];
+  const auto = suggest(ref);
   if (!edit) return auto;
   const own = (edit.numberEdited ?? edit.number !== '02') && String(edit.number).trim();
   // Ngày để trống thì lấy theo ngày của dòng, như số biên bản.
   return {
-    ...edit, number: own ? edit.number : auto.number,
+    ...auto, ...edit, number: own ? edit.number : auto.number, warnings: auto.warnings,
     date: edit.date || auto.date, start: edit.start || auto.start, end: edit.end || auto.end,
   };
 }
-const diaryRows = () => state.schedule.filter(r => r.nk && r.date);
-const recordIdx = () => state.schedule.map((r, i) => i).filter(i => state.schedule[i].nt && state.schedule[i].date);
 const weekday = iso => iso ? ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'][new Date(iso + 'T00:00:00Z').getUTCDay()] : '';
 const dayLabel = iso => iso ? `${weekday(iso)}, ${dmy(iso)}` : 'Chưa chọn ngày';
 
 const diaryNo = row => docNo(state.schedule, state.schedule.indexOf(row), 'nk');
 
-/* list: các cặp [số hồ sơ, ngày]. */
-function fileNames(list, prefix) {
+/* list: các bộ [số hồ sơ, ngày, tiền tố tên file]. */
+function fileNames(list) {
   const seen = {};
-  return list.map(([no, date]) => {
-    const base = `${prefix} ${String(no).trim().replace(/[\/:*?"<>|]/g, '-')} ${date}`;
+  return list.map(([no, date, prefix]) => {
+    const base = `${prefix} ${String(no).trim().replace(/[\\/:*?"<>|]/g, '-')} ${date}`;
     seen[base] = (seen[base] || 0) + 1;
     return `${base}${seen[base] > 1 ? ` (${seen[base]})` : ''}.docx`;
   });
 }
+const prefixOf = ref => geo() ? 'BB ' + ref.type : 'BBNT';
+const folderOf = ref => geo() ? GEO_TYPES[ref.type].folder : 'Biên bản nghiệm thu';
 
-const makeDiary = row => buildDoc(templates.nk, fillDiaryXml, row, state);
-const makeRecord = rec => buildDoc(templates.bb, fillRecordXml, rec, state);
+const makeDiary = row => buildDoc(templates.nk, diaryFill(), row, state);
+async function makeRecord(ref) {
+  const rec = record(ref);
+  if (!geo()) return buildDoc(templates.bb, fillRecordXml, rec, state);
+  if (ref.type !== 'NT') return buildDoc(templates.bb, GEO_FILL[ref.type], rec, state);
+  // Biên bản chung mượn bố cục địa hình: thế toàn bộ thông tin chung của địa chất vào.
+  const info = { ...await readDefaults(templates), ...state.info };
+  return buildDoc(MODES.dh.builtin.bb, fillGeoNtXml, rec, { ...state, info });
+}
 
 async function buildAll() {
   const out = new Map();
   const bytes = async blob => new Uint8Array(await blob.arrayBuffer());
-  const nk = diaryRows(), nkNames = fileNames(nk.map(r => [diaryNo(r), r.date]), 'NK');
+  const nk = diaryRows(), nkNames = fileNames(nk.map(r => [diaryNo(r), r.date, 'NK']));
   for (const [i, row] of nk.entries()) out.set('Nhật ký/' + nkNames[i], await bytes(await makeDiary(row)));
-  const recs = recordIdx().map(record), bbNames = fileNames(recs.map(r => [r.number, r.date]), 'BBNT');
-  for (const [i, rec] of recs.entries()) out.set('Biên bản nghiệm thu/' + bbNames[i], await bytes(await makeRecord(rec)));
+  const refs = recordRefs();
+  const names = fileNames(refs.map(ref => { const rec = record(ref); return [rec.number, rec.date, prefixOf(ref)]; }));
+  for (const [i, ref] of refs.entries()) out.set(folderOf(ref) + '/' + names[i], await bytes(await makeRecord(ref)));
+  if (geo() && out.size) {               // bìa và trang thông tin chung của sổ nhật ký: giữ nguyên như mẫu
+    out.set('Bìa nhật ký.docx', new Uint8Array(b64(ASSETS.dcBia)));
+    out.set('Thông tin chung.docx', new Uint8Array(b64(ASSETS.dcTtc)));
+  }
   return out;
 }
 
@@ -146,26 +181,28 @@ const exporters = {
   all: () => run(async () => {
     const files = await buildAll();
     if (!files.size) throw new Error('Chưa có ngày nào đánh dấu Nhật ký hoặc Nghiệm thu');
-    download(zip(files), 'ho-so-khao-sat.zip');
+    download(zip(files), `ho-so-khao-sat${MODES[mode].file}.zip`);
   }),
   merged: () => run(async () => {
     const rows = diaryRows();
     if (!rows.length) throw new Error('Chưa có ngày nào đánh dấu Nhật ký');
-    download(await buildMerged(templates.nk, fillDiaryXml, rows, state), 'Nhat ky khao sat.docx');
+    download(await buildMerged(templates.nk, diaryFill(), rows, state), `Nhat ky khao sat${MODES[mode].file}.docx`);
   }),
 };
 
 /* ---------- Khung chung ---------- */
 function updateCounts() {
-  const nk = diaryRows().length, bb = recordIdx().length;
+  const nk = diaryRows().length, bb = recordRefs().length;
   $('nLich').textContent = state.schedule.length;
   $('nBb').textContent = bb;
   $('nNk').textContent = nk;
-  $('allInfo').textContent = `${nk} nhật ký và ${bb} biên bản nghiệm thu, chia sẵn thành hai thư mục.`;
+  $('allInfo').textContent = geo()
+    ? `${nk} nhật ký và ${bb} biên bản, chia thư mục theo loại; kèm bìa và trang thông tin chung của sổ nhật ký (giữ nguyên như mẫu).`
+    : `${nk} nhật ký và ${bb} biên bản nghiệm thu, chia sẵn thành hai thư mục.`;
   const dates = state.schedule.map(r => r.date).filter(Boolean).sort();
   $('summary').textContent = dates.length
     ? `${state.schedule.length} ngày công việc · ${dmy(dates[0])} → ${dmy(dates[dates.length - 1])}`
-    : 'Nhật ký và biên bản nghiệm thu từ lịch công việc';
+    : `Khảo sát ${MODES[mode].label} · nhật ký và biên bản từ lịch công việc`;
 }
 
 function show() {
@@ -177,6 +214,11 @@ function show() {
   $$('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === tab));
   $('noHl').checked = state.noHighlight;
   $('convert').checked = state.convert;
+  $('convert').closest('label').hidden = geo();
+  $$('#mode button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+  $('schedHint').textContent = geo()
+    ? 'Mỗi công việc một dòng, bắt đầu bằng “-”. Khối lượng ghi mỗi chỉ tiêu một dòng: Số mét khoan: 30m · Số mẫu đất: 15 mẫu · Thí nghiệm VST: 7 lần · Thí nghiệm SPT: 8 lần.'
+    : 'Mỗi công việc một dòng, bắt đầu bằng “-”. Khối lượng ghi kèm đơn vị, cùng thứ tự với công việc (ví dụ 30 điểm, 7,5 km).';
   updateCounts();
   syncOffsets();
   if (!has) {
@@ -193,6 +235,39 @@ function show() {
 
 function go(name) { tab = name; show(); window.scrollTo(0, 0); }
 
+function savedSession() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(MODES[mode].key));
+    if (saved?.schedule?.length && !dataError(saved)) return saved;
+  } catch { /* không đọc được bộ nhớ trình duyệt */ }
+  return null;
+}
+
+/* Chuyển giữa địa hình và địa chất; việc đang làm của mỗi bên được giữ trong lần mở trang. */
+function setMode(next) {
+  if (next === mode) return;
+  stash[mode] = { state, previous, templates, tplNames, defaults, selected };
+  mode = next;
+  try { localStorage.setItem(MODE_KEY, mode); } catch { /* bỏ qua */ }
+  ({ state, previous, templates, tplNames, defaults, selected } = stash[mode] || {
+    state: { ...blank(), noHighlight: state.noHighlight }, previous: savedSession(),
+    templates: { ...MODES[mode].builtin }, tplNames: { nk: null, bb: null }, defaults: {}, selected: null,
+  });
+  tab = 'lich';
+  resetFilter();
+  $('toast').hidden = true;           // nút "Hoàn tác" cũ thuộc về loại hồ sơ kia
+  paintTemplates();
+  show();
+  window.scrollTo(0, 0);
+  loadDefaults();
+}
+
+function resetFilter() {
+  filter = 'all';
+  $('search').value = '';
+  $$('#filter button').forEach(b => b.classList.toggle('on', b.dataset.f === 'all'));
+}
+
 /* ---------- Thông tin chung ---------- */
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const infoValue = key => state.info[key] ?? defaults[key] ?? '';
@@ -205,8 +280,12 @@ function setInfo(key, value) {
 }
 
 async function loadDefaults() {
-  try { defaults = await readDefaults(templates); }
-  catch (err) { console.error(err); defaults = {}; toast('Không đọc được thông tin trong mẫu: ' + err.message, { error: true }); }
+  const at = mode;
+  let found = {};
+  try { found = await readDefaults(templates); }
+  catch (err) { console.error(err); toast('Không đọc được thông tin trong mẫu: ' + err.message, { error: true }); }
+  if (at !== mode) return;           // đã chuyển loại hồ sơ trong lúc đọc
+  defaults = found;
   if (state.schedule.length && tab === 'tt') renderInfo();
 }
 
@@ -316,7 +395,13 @@ function renderSchedule() {
     const chip = (key, label) => {
       const b = el('button', { type: 'button', className: 'chip ' + key });
       const paint = () => {
-        const no = row[key] && row.date ? ' ' + docNo(state.schedule, i, key) : '';
+        let no = '';
+        if (row[key] && row.date) {
+          if (geo() && key === 'nt') {
+            const n = geoRefs(state.schedule).filter(ref => ref.i === i).length;
+            if (n > 1) no = ' ×' + n;
+          } else no = ' ' + docNo(state.schedule, i, key);
+        }
         b.replaceChildren(icon(row[key] ? 'check' : 'plus'), label + no);
         b.setAttribute('aria-pressed', String(!!row[key]));
       };
@@ -345,8 +430,9 @@ function renderSchedule() {
         row[key] = node.value;
         if (key === 'date') {
           // Ngày trong biên bản đã sửa tay đi theo ngày của dòng, trừ ngày người dùng đã chọn khác.
-          const edit = state.edits[editKey(row)];
-          if (edit) for (const p of ['date', 'start', 'end']) if (edit[p] === oldDate) edit[p] = row.date;
+          for (const [k, edit] of Object.entries(state.edits))
+            if (ownedBy(k, row.id))
+              for (const p of ['date', 'start', 'end', 'fillDate']) if (edit[p] === oldDate) edit[p] = row.date;
           day.textContent = weekday(row.date);
         }
         repaintChips();
@@ -374,9 +460,7 @@ function insertRow(at) {
   const d = prev && prev.date ? new Date(prev.date + 'T00:00:00Z') : new Date();
   if (prev) d.setUTCDate(d.getUTCDate() + 1);
   state.schedule.splice(at, 0, { id: newId(), nt: false, nk: true, date: d.toISOString().slice(0, 10), content: '', qty: '' });
-  filter = 'all';
-  $('search').value = '';
-  $$('#filter button').forEach(b => b.classList.toggle('on', b.dataset.f === 'all'));
+  resetFilter();
   state.dirty = true;
   persist();
   tab = 'lich';
@@ -387,19 +471,20 @@ function insertRow(at) {
 }
 
 function removeRow(i) {
-  const row = state.schedule[i], key = editKey(row), edit = state.edits[key];
+  const row = state.schedule[i];
+  const kept = Object.entries(state.edits).filter(([k]) => ownedBy(k, row.id));
   state.schedule.splice(i, 1);
-  delete state.edits[key];
+  kept.forEach(([k]) => delete state.edits[k]);
   state.dirty = true;
   persist();
   if (!state.schedule.length) {
     previous = null;
-    try { localStorage.removeItem(KEY); } catch { /* bỏ qua */ }
+    try { localStorage.removeItem(MODES[mode].key); } catch { /* bỏ qua */ }
   }
   show();
   toast(`Đã xoá dòng ${i + 1}.`, { ms: 7000, action: { label: 'Hoàn tác', run: () => {
     state.schedule.splice(i, 0, row);
-    if (edit) state.edits[key] = edit;
+    Object.assign(state.edits, Object.fromEntries(kept));
     persist();
     show();
   } } });
@@ -407,35 +492,35 @@ function removeRow(i) {
 
 /* ---------- Biên bản nghiệm thu ---------- */
 function renderRecords() {
-  const idx = recordIdx();
-  $('bbSplit').hidden = !idx.length;
-  $('bbNone').hidden = !!idx.length;
-  if (!idx.length) return;
-  if (!idx.some(i => editKey(state.schedule[i]) === selected)) selected = editKey(state.schedule[idx[0]]);
+  const refs = recordRefs();
+  $('bbSplit').hidden = !refs.length;
+  $('bbNone').hidden = !!refs.length;
+  if (!refs.length) return;
+  if (!refs.some(ref => ref.key === selected)) selected = refs[0].key;
 
   const items = new Map();
-  const paintItem = i => {
-    const row = state.schedule[i], key = editKey(row), rec = record(i);
-    const title = el('b', {}, `Số ${rec.number}/NT · ${dmy(row.date)}`);
-    if (suggestRecord(state.schedule, i, state).warnings.length) title.append(el('span', { className: 'pill warn' }, icon('alert'), 'kiểm tra'));
-    if (state.edits[key]) title.append(el('span', { className: 'pill edit', textContent: 'đã sửa' }));
-    items.get(key).replaceChildren(title, el('span', { className: 'sub', textContent: lines(rec.subjects).join(' · ') || '(chưa có đối tượng)' }));
+  const paintItem = ref => {
+    const row = state.schedule[ref.i], rec = record(ref);
+    const title = el('b', {}, `Số ${rec.number}/${ref.type} · ${dmy(row.date)}`);
+    if (rec.warnings.length) title.append(el('span', { className: 'pill warn' }, icon('alert'), 'kiểm tra'));
+    if (state.edits[ref.key]) title.append(el('span', { className: 'pill edit', textContent: 'đã sửa' }));
+    const what = ref.hole ? `${GEO_TYPES[ref.type].name} · ${ref.hole.label}` : lines(rec.subjects).join(' · ') || '(chưa có đối tượng)';
+    items.get(ref.key).replaceChildren(title, el('span', { className: 'sub', textContent: what }));
   };
-  $('recordList').replaceChildren(...idx.map(i => {
-    const key = editKey(state.schedule[i]);
-    const button = el('button', { className: 'item' + (key === selected ? ' on' : ''), onclick: () => { selected = key; renderRecords(); } });
-    items.set(key, button);
-    paintItem(i);
+  $('recordList').replaceChildren(...refs.map(ref => {
+    const button = el('button', { className: 'item' + (ref.key === selected ? ' on' : ''), onclick: () => { selected = ref.key; renderRecords(); } });
+    items.set(ref.key, button);
+    paintItem(ref);
     return button;
   }));
-  const current = idx.find(i => editKey(state.schedule[i]) === selected);
+  const current = refs.find(ref => ref.key === selected);
   renderEditor(current, () => paintItem(current));
 }
 
-function renderEditor(i, repaint) {
-  const row = state.schedule[i], key = editKey(row);
-  const rec = structuredClone(record(i));
-  const warnings = suggestRecord(state.schedule, i, state).warnings;
+function renderEditor(ref, repaint) {
+  const row = state.schedule[ref.i], key = ref.key;
+  const rec = structuredClone(record(ref));
+  const auto = suggest(ref);
   const reset = el('button', { className: 'btn ghost', disabled: !state.edits[key], onclick: () => {
     const old = state.edits[key];
     delete state.edits[key];
@@ -458,41 +543,69 @@ function renderEditor(i, repaint) {
   const field = (text, node) => el('label', {}, text, node);
   const heading = (text, note = '') => el('h3', {}, text + ' ', el('small', { textContent: note }));
   // để trống = quay về số tự đánh
-  const numberInput = el('input', { type: 'text', value: rec.number, placeholder: suggestRecord(state.schedule, i, state).number,
+  const numberInput = el('input', { type: 'text', value: rec.number, placeholder: auto.number,
     oninput: e => { rec.number = e.target.value; rec.numberEdited = !!rec.number.trim(); touch(); } });
 
-  const tbody = el('tbody');
-  const drawItems = () => tbody.replaceChildren(...rec.items.map((it, j) => el('tr', {},
-    el('td', { className: 'stt', textContent: j + 1 }),
-    el('td', {}, area(it, 'name', 'Nội dung công việc')),
-    el('td', {}, input(it, 'unit', 'text', 'Đơn vị')),
-    el('td', {}, input(it, 'qty', 'text', 'Khối lượng')),
-    el('td', {}, el('button', { className: 'btn ghost danger icon', title: 'Xoá dòng', onclick: () => { rec.items.splice(j, 1); touch(); drawItems(); } }, icon('close'))))));
-  drawItems();
+  /* Bảng sửa được: cols = [{ key, title, width, long }]; numbered = có cột TT tự đánh. */
+  const grid = (list, cols, numbered) => {
+    const tbody = el('tbody');
+    const draw = () => tbody.replaceChildren(...list.map((it, j) => el('tr', {},
+      ...(numbered ? [el('td', { className: 'stt', textContent: j + 1 })] : []),
+      ...cols.map(c => el('td', {}, c.long ? area(it, c.key, c.title) : input(it, c.key, 'text', c.title))),
+      el('td', {}, el('button', { className: 'btn ghost danger icon', title: 'Xoá dòng', onclick: () => { list.splice(j, 1); touch(); draw(); } }, icon('close'))))));
+    draw();
+    const head = [...(numbered ? [{ title: 'TT', width: 36 }] : []), ...cols, { title: '', width: 40 }];
+    return [
+      el('div', { className: 'scroll' }, el('table', { className: 'items' },
+        el('thead', {}, el('tr', {}, ...head.map(c => el('th', { textContent: c.title, style: c.width ? `width:${c.width}px` : '' })))),
+        tbody)),
+      el('button', { className: 'btn', onclick: () => { list.push(Object.fromEntries(cols.map(c => [c.key, '']))); touch(); draw(); } }, icon('plus'), 'Thêm dòng'),
+    ];
+  };
 
+  const body = [];
+  if (rec.hangMuc !== undefined) body.push(el('div', { className: 'fields' }, field('Hạng mục', input(rec, 'hangMuc'))));
+  if (ref.type === 'LMVL') {
+    body.push(heading('IV.2 Khối lượng mẫu', '— nguyên dạng lấy theo số lần VST, không nguyên dạng theo số lần SPT'),
+      ...grid(rec.samples, [{ key: 'hole', title: 'Hố khoan', long: true }, { key: 'nd', title: 'Nguyên dạng', width: 110 },
+        { key: 'knd', title: 'Không nguyên dạng', width: 130 }, { key: 'total', title: 'Tổng số mẫu', width: 110 }], true));
+  } else if (ref.type === 'NTLLK') {
+    body.push(heading('IV.2 Lấp hố khoan', '— giờ để trống sẽ in dấu chấm để ghi tay'),
+      el('div', { className: 'fields' },
+        field('Hố khoan', input(rec, 'holeLabel')),
+        field('Giờ lấp (vd: 16 giờ 50 phút)', input(rec, 'time')),
+        field('Ngày lấp', input(rec, 'fillDate', 'date'))),
+      ...grid(rec.layers, [{ key: 'no', title: 'Lần', long: true, width: 56 }, { key: 'from', title: 'Từ', width: 70 }, { key: 'to', title: 'Đến', width: 70 },
+        { key: 'layer', title: 'Địa tầng', long: true }, { key: 'material', title: 'Vật liệu lấp', long: true, width: 120 },
+        { key: 'thick', title: 'Bề dày', width: 70 }, { key: 'note', title: 'Ghi chú', width: 80 }], false));
+  } else {
+    body.push(heading('IV.2 Khối lượng khảo sát'),
+      el('div', { className: 'fields' }, field('Tên nhóm trong bảng', input(rec, 'group'))),
+      ...grid(rec.items, [{ key: 'name', title: 'Nội dung công việc', long: true }, { key: 'unit', title: 'Đơn vị', width: 90 },
+        { key: 'qty', title: 'Khối lượng', width: 110 }], true),
+      heading('V. Kết luận', '— mỗi dòng một mục'),
+      area(rec, 'conclusions', 'Kết luận'));
+  }
+
+  const title = ref.hole ? `${GEO_TYPES[ref.type].name} · ${ref.hole.label} · ${dmy(row.date)}` : `Biên bản ngày ${dmy(row.date)}`;
   $('editor').replaceChildren(
     el('div', { className: 'editor-head' },
-      el('h2', { textContent: `Biên bản ngày ${dmy(row.date)}` }),
+      el('h2', { textContent: title }),
       el('div', {}, reset, ' ',
-        el('button', { className: 'btn primary', onclick: () => run(async () => download(await makeRecord(record(i)), fileNames([[record(i).number, record(i).date]], 'BBNT')[0])) }, icon('download'), 'Tải biên bản này'))),
-    ...warnings.map(w => el('div', { className: 'notice' }, icon('alert'), el('span', { textContent: w }))),
+        el('button', { className: 'btn primary', onclick: () => run(async () => {
+          const now = record(ref);
+          download(await makeRecord(ref), fileNames([[now.number, now.date, prefixOf(ref)]])[0]);
+        }) }, icon('download'), 'Tải biên bản này'))),
+    ...auto.warnings.map(w => el('div', { className: 'notice' }, icon('alert'), el('span', { textContent: w }))),
     heading('Thông tin chung', '— ngày để trống sẽ lấy theo ngày trong lịch'),
     el('div', { className: 'fields' },
-      field('Số biên bản (…/NT)', numberInput),
+      field(`Số biên bản (…/${ref.type})`, numberInput),
       field('Ngày lập', input(rec, 'date', 'date')),
       field('Bắt đầu kiểm tra', input(rec, 'start', 'date')),
       field('Kết thúc kiểm tra', input(rec, 'end', 'date'))),
     heading('I. Đối tượng kiểm tra', '— mỗi dòng một mục'),
     area(rec, 'subjects', 'Đối tượng kiểm tra'),
-    heading('IV.2 Khối lượng khảo sát'),
-    el('div', { className: 'fields' }, field('Tên nhóm trong bảng', input(rec, 'group'))),
-    el('div', { className: 'scroll' }, el('table', { className: 'items' },
-      el('thead', {}, el('tr', {}, ...[['TT', 36], ['Nội dung công việc', 0], ['Đơn vị', 90], ['Khối lượng', 110], ['', 40]]
-        .map(([t, w]) => el('th', { textContent: t, style: w ? `width:${w}px` : '' })))),
-      tbody)),
-    el('button', { className: 'btn', onclick: () => { rec.items.push({ name: '', unit: '', qty: '' }); touch(); drawItems(); } }, icon('plus'), 'Thêm dòng'),
-    heading('V. Kết luận', '— mỗi dòng một mục'),
-    area(rec, 'conclusions', 'Kết luận'));
+    ...body);
 }
 
 /* ---------- Nhật ký ---------- */
@@ -500,7 +613,9 @@ function renderDiaries() {
   const rows = diaryRows();
   $('nkNone').hidden = !!rows.length;
   $('diaries').replaceChildren(...rows.map(row => {
-    const items = dayItems(row);
+    const items = diaryItems(row);
+    const warning = geo() ? geoRowWarning(row)
+      : qtyMismatch(row) ? 'Số dòng khối lượng không khớp số công việc' : '';
     return el('article', { className: 'card diary' },
       el('header', {}, el('b', { textContent: `Số ${diaryNo(row)} · ${dmy(row.date)}` }), el('span', { textContent: weekday(row.date) })),
       el('ol', {}, ...(items.length ? items.map(it => {
@@ -508,20 +623,17 @@ function renderDiaries() {
         if (it.qty) li.append(el('span', { className: 'qty', textContent: `${it.qty} ${it.unit}`.trim() }));
         return li;
       }) : [el('li', { textContent: '(chưa có nội dung)' })])),
-      ...(qtyMismatch(row) ? [el('div', { className: 'notice' }, icon('alert'),
-        el('span', { textContent: 'Số dòng khối lượng không khớp số công việc — kiểm tra lại.' }))] : []),
+      ...(warning ? [el('div', { className: 'notice' }, icon('alert'), el('span', { textContent: warning + ' — kiểm tra lại.' }))] : []),
       el('footer', {},
         el('button', { className: 'btn ghost', onclick: () => {
           const i = state.schedule.indexOf(row);
-          filter = 'all';
-          $('search').value = '';
-          $$('#filter button').forEach(b => b.classList.toggle('on', b.dataset.f === 'all'));
+          resetFilter();
           go('lich');
           const tr = document.querySelector(`#rows tr[data-i="${i}"]`);
           tr.scrollIntoView({ block: 'center' });
           tr.querySelector('textarea').focus({ preventScroll: true });
         } }, icon('pencil'), 'Sửa'),
-        el('button', { className: 'btn', onclick: () => run(async () => download(await makeDiary(row), fileNames([[diaryNo(row), row.date]], 'NK')[0])) }, icon('download'), 'Tải')));
+        el('button', { className: 'btn', onclick: () => run(async () => download(await makeDiary(row), fileNames([[diaryNo(row), row.date, 'NK']])[0])) }, icon('download'), 'Tải')));
   }));
 }
 
@@ -534,12 +646,11 @@ function confirmReplace() {
 
 function load(data) {
   // Tuỳ chọn tô vàng không lấy theo dữ liệu đã lưu: mỗi lần mở trang đều mặc định bỏ.
-  state = { ...blank(), ...withIds(data), noHighlight: state.noHighlight };
+  const { mode: _, ...rest } = withIds(data);
+  state = { ...blank(), ...rest, noHighlight: state.noHighlight };
   selected = null;
   tab = 'lich';
-  filter = 'all';
-  $('search').value = '';
-  $$('#filter button').forEach(b => b.classList.toggle('on', b.dataset.f === 'all'));
+  resetFilter();
   persist();
   show();
   window.scrollTo(0, 0);
@@ -549,9 +660,14 @@ function load(data) {
 const keptInfo = () => structuredClone((state.schedule.length ? state.info : previous?.info) || {});
 
 async function loadSchedule(buf, what, info) {
-  const schedule = scheduleFromSheet(await readXlsx(buf));
-  load({ schedule, info });
+  const sheets = await readSheets(buf);
+  const schedule = scheduleFromSheet(sheets[0].rows);
+  const holes = holeSheets(sheets);
+  load({ schedule, info, holes: geo() ? holes : {} });
   const notes = [`Đã ${what} ${schedule.length} dòng.`];
+  const found = Object.keys(holes).length;
+  if (!geo() && found) notes.push('File có bảng lấp hố khoan: nếu là hồ sơ địa chất, chọn "Địa chất" rồi nhập lại.');
+  if (geo() && !found) notes.push('File không có sheet bảng lấp hố khoan.');
   const years = [...new Set(schedule.map(r => r.date.slice(0, 4)))];
   if (years.length > 1) notes.push(`Lịch kéo qua các năm ${years.join(', ')}, kiểm tra lại cột ngày.`);
   const doubtful = state.schedule.filter((_, i) => dateWarning(i) || qtyWarning(i)).length;
@@ -568,8 +684,14 @@ function dataError(data) {
   const bad = data.schedule.findIndex(r => !strings(r, 'date', 'content', 'qty'));
   if (bad >= 0) return `Dòng ${bad + 1} của lịch thiếu ngày, nội dung hoặc khối lượng`;
   const { edits = {}, info = {} } = data;
-  const record = e => strings(e, 'date', 'start', 'end', 'subjects', 'group', 'conclusions') && list(e.items, 'name', 'unit', 'qty');
+  const layer = ['no', 'from', 'to', 'layer', 'material', 'thick', 'note'];
+  const record = e => strings(e, 'date', 'start', 'end', 'subjects') && (
+    e.samples ? list(e.samples, 'hole', 'nd', 'knd', 'total')
+    : e.layers ? list(e.layers, ...layer) && strings(e, 'hangMuc', 'holeLabel', 'time', 'fillDate')
+    : strings(e, 'group', 'conclusions') && list(e.items, 'name', 'unit', 'qty'));
   if (!isObj(edits) || !Object.values(edits).every(record)) return 'Biên bản đã sửa trong file bị thiếu trường';
+  const { holes = {} } = data;
+  if (!isObj(holes) || !Object.values(holes).every(v => list(v, ...layer))) return 'Bảng lấp hố khoan trong file bị sai định dạng';
   const field = ([k, v]) => k === 'supervisors' || k === 'surveyors' ? list(v, 'title', 'name', 'role') : typeof v === 'string';
   if (!isObj(info) || !Object.entries(info).every(field)) return 'Thông tin chung trong file bị sai định dạng';
   return '';
@@ -584,6 +706,7 @@ async function openFile(file) {
       const data = JSON.parse(await file.text());
       const problem = dataError(data);
       if (problem) throw new Error(problem);
+      setMode(data.mode === 'dc' ? 'dc' : 'dh');     // file lưu trước đây không ghi loại: là địa hình
       if (confirmReplace()) { load({ ...data, dirty: true }); toast('Đã mở dữ liệu.'); }
     } else throw new Error('Chỉ nhận file .xlsx hoặc .json');
   } catch (err) { console.error(err); toast('Không đọc được file: ' + err.message, { error: true }); }
@@ -591,7 +714,7 @@ async function openFile(file) {
 
 async function loadSample() {
   if (!confirmReplace()) return;
-  try { await loadSchedule(b64(ASSETS.sample), 'tải dữ liệu mẫu,', {}); }
+  try { await loadSchedule(b64(MODES[mode].sample), 'tải dữ liệu mẫu,', {}); }
   catch (err) { console.error(err); toast('Không tải được dữ liệu mẫu: ' + err.message, { error: true }); }
 }
 
@@ -604,11 +727,15 @@ function paintTemplates() {
 }
 
 async function useTemplate(kind, file) {
-  const fill = kind === 'nk' ? fillDiaryXml : fillRecordXml;
-  const sample = kind === 'nk' ? diaryRows()[0] : recordIdx().map(record)[0];
   try {
     const buf = await file.arrayBuffer();
-    if (sample) await buildDoc(buf, fill, sample, state);   // thử trước để báo lỗi mẫu ngay
+    // Thử trước để báo lỗi mẫu ngay.
+    if (kind === 'bb' && geo()) {
+      const parts = await unzip(buf);
+      for (const suffix of ['LMVL', 'NTTP', 'NTLLK']) keepBlock(parseXml(parts.get('word/document.xml')), suffix);
+    } else if (kind === 'nk') {
+      if (diaryRows()[0]) await buildDoc(buf, diaryFill(), diaryRows()[0], state);
+    } else if (recordRefs()[0]) await buildDoc(buf, fillRecordXml, record(recordRefs()[0]), state);
     templates[kind] = buf;
     tplNames[kind] = file.name;
     paintTemplates();
@@ -629,7 +756,7 @@ onFile('inTplNk', f => useTemplate('nk', f));
 onFile('inTplBb', f => useTemplate('bb', f));
 $$('[data-reset]').forEach(b => { b.onclick = () => {
   const kind = b.dataset.reset;
-  templates[kind] = BUILTIN[kind];
+  templates[kind] = MODES[mode].builtin[kind];
   tplNames[kind] = null;
   paintTemplates();
   loadDefaults();
@@ -645,13 +772,13 @@ $('emptyManual').onclick = () => {
 };
 $('restore').onclick = () => { load(previous); toast('Đã mở lại phiên trước.'); };
 $('saveJson').onclick = () => {
-  download(new Blob([JSON.stringify(state, null, 1)], { type: 'application/json' }), 'du-lieu-khao-sat.json');
+  download(new Blob([JSON.stringify({ mode, ...state }, null, 1)], { type: 'application/json' }), `du-lieu-khao-sat${MODES[mode].file}.json`);
 };
 $('clearAll').onclick = () => {
   if (!confirm('Xoá toàn bộ dữ liệu đang nhập? Bấm "Lưu" trước nếu muốn giữ lại.')) return;
   state = { ...blank(), noHighlight: state.noHighlight };
   previous = null;
-  try { localStorage.removeItem(KEY); } catch { /* bỏ qua */ }
+  try { localStorage.removeItem(MODES[mode].key); } catch { /* bỏ qua */ }
   show();
 };
 
@@ -664,6 +791,7 @@ $('resetInfo').onclick = () => {
   toast('Đã khôi phục theo mẫu.', { ms: 7000, action: { label: 'Hoàn tác', run: () => { state.info = old; persist(); renderInfo(); } } });
 };
 $$('.tab').forEach(b => { b.onclick = () => go(b.dataset.tab); });
+$$('#mode button').forEach(b => { b.onclick = () => setMode(b.dataset.mode); });
 $$('[data-export]').forEach(b => { b.onclick = () => exporters[b.dataset.export](); });
 $$('[data-add]').forEach(b => { b.onclick = () => insertRow(state.schedule.length); });
 $$('#filter button').forEach(b => { b.onclick = () => {
@@ -689,10 +817,7 @@ document.addEventListener('drop', e => {
 });
 
 /* Mở lên luôn trống; phiên tự lưu chỉ được mời mở lại. */
-try {
-  const saved = JSON.parse(localStorage.getItem(KEY));
-  if (saved?.schedule?.length && !dataError(saved)) previous = saved;
-} catch { /* không đọc được bộ nhớ trình duyệt */ }
+previous = savedSession();
 paintTemplates();
 const watcher = new ResizeObserver(syncOffsets);
 $$('body > header, .toolbar').forEach(n => watcher.observe(n));
