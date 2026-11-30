@@ -724,6 +724,34 @@ function fixYear(p, iso) {
 
 const setNumber = (p, number) => replaceAcross([...p.getElementsByTagNameNS(W, 't')], /(\d+)\s*\/\s*NT/, number);
 
+/* Thêm thuộc tính bật/tắt vào pPr/trPr của đoạn hoặc dòng bảng, thay giá trị cũ nếu có. */
+function setFlag(el, prTag, flag, after) {
+  const doc = el.ownerDocument;
+  let pr = kid(el, prTag);
+  if (!pr) pr = el.insertBefore(doc.createElementNS(W, 'w:' + prTag), prTag === 'trPr' ? kid(el, 'tc') : el.firstChild);
+  const old = kid(pr, flag);
+  if (old) pr.removeChild(old);
+  const prev = after && kid(pr, after);        // lược đồ OOXML: keepNext đứng ngay sau pStyle
+  pr.insertBefore(doc.createElementNS(W, 'w:' + flag), prev ? prev.nextSibling : pr.firstChild);
+}
+const keepNext = p => setFlag(p, 'pPr', 'keepNext', 'pStyle');
+
+/* Chữ ký không đứng một mình một trang: kéo theo 2 đoạn nội dung cuối, bảng chữ ký không bị cắt đôi.
+   Chỉ ảnh hưởng chỗ ngắt trang; biên bản vừa trang thì trình bày không đổi. */
+function keepSignature(body, quantityTable) {
+  const table = kids(body, 'tbl').pop();
+  if (table === quantityTable) return;
+  for (let n = table.previousElementSibling, left = 2; left && n && n.localName === 'p'; n = n.previousElementSibling) {
+    keepNext(n);
+    if (textOf(n).trim()) left--;
+  }
+  const rows = kids(table, 'tr');
+  rows.forEach((tr, i) => {
+    setFlag(tr, 'trPr', 'cantSplit');
+    if (i < rows.length - 1) [...tr.getElementsByTagNameNS(W, 'p')].forEach(keepNext);
+  });
+}
+
 function fillRecordXml(doc, rec) {
   const body = doc.getElementsByTagNameNS(W, 'body')[0];
   const ps = kids(body, 'p');
@@ -751,6 +779,7 @@ function fillRecordXml(doc, rec) {
   kids(group, 'tc').forEach((tc, i) => { if (i === 1) fillCell(tc, rec.group); });
   if (!rec.group.trim()) table.removeChild(group);
   fillRows(table, proto, trs.slice(2), rec.items.map((it, i) => [String(i + 1), it.name, it.unit, it.qty]));
+  keepSignature(body, table);
 }
 
 function stripHighlight(doc) {
