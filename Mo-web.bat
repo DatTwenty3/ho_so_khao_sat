@@ -10,11 +10,14 @@ set PY=python
 where python >nul 2>nul || set PY=py
 %PY% --version >nul 2>nul || goto nopython
 
+rem Keo tha thu muc du an len file nay: dong goi theo du an do
+if not "%~1"=="" %PY% build.py "%~1"
+
 rem Server dang chay san thi chi mo trinh duyet
 netstat -ano | findstr /c:"127.0.0.1:%PORT% " | findstr LISTENING >nul && goto openonly
 
 rem Dong goi lai de nhan mau Word moi sua (loi thi van dung ban cu)
-%PY% build.py
+if "%~1"=="" %PY% build.py
 set PAGE=ho-so-khao-sat.html
 if not exist %PAGE% set PAGE=index.html
 if not exist %PAGE% goto nohtml
