@@ -85,7 +85,11 @@ function record(i) {
   const auto = suggestRecord(state.schedule, i, state);
   if (!edit) return auto;
   const own = (edit.numberEdited ?? edit.number !== '02') && String(edit.number).trim();
-  return own ? edit : { ...edit, number: auto.number };
+  // Ngày để trống thì lấy theo ngày của dòng, như số biên bản.
+  return {
+    ...edit, number: own ? edit.number : auto.number,
+    date: edit.date || auto.date, start: edit.start || auto.start, end: edit.end || auto.end,
+  };
 }
 const diaryRows = () => state.schedule.filter(r => r.nk && r.date);
 const recordIdx = () => state.schedule.map((r, i) => i).filter(i => state.schedule[i].nt && state.schedule[i].date);
@@ -305,10 +309,16 @@ function renderSchedule() {
       node.value = row[key];
       node.setAttribute('aria-label', { date: 'Ngày', content: 'Nội dung công việc', qty: 'Khối lượng' }[key]);
       node.oninput = () => {
-        const old = editKey(row);
+        const old = editKey(row), oldDate = row.date;
         row[key] = node.value;
         if (state.edits[old] && editKey(row) !== old) { state.edits[editKey(row)] = state.edits[old]; delete state.edits[old]; }
-        if (key === 'date') { day.textContent = weekday(row.date); repaintChips(); }
+        if (key === 'date') {
+          // Ngày trong biên bản đã sửa tay đi theo ngày của dòng, trừ ngày người dùng đã chọn khác.
+          const edit = state.edits[editKey(row)];
+          if (edit) for (const p of ['date', 'start', 'end']) if (edit[p] === oldDate) edit[p] = row.date;
+          day.textContent = weekday(row.date);
+          repaintChips();
+        }
         changed();
       };
       return node;
@@ -433,9 +443,9 @@ function renderEditor(i, repaint) {
     el('div', { className: 'editor-head' },
       el('h2', { textContent: `Biên bản ngày ${dmy(row.date)}` }),
       el('div', {}, reset, ' ',
-        el('button', { className: 'btn primary', onclick: () => run(async () => download(await makeRecord(record(i)), fileNames([[record(i).number, rec.date]], 'BBNT')[0])) }, icon('download'), 'Tải biên bản này'))),
+        el('button', { className: 'btn primary', onclick: () => run(async () => download(await makeRecord(record(i)), fileNames([[record(i).number, record(i).date]], 'BBNT')[0])) }, icon('download'), 'Tải biên bản này'))),
     ...warnings.map(w => el('div', { className: 'notice' }, icon('alert'), el('span', { textContent: w }))),
-    heading('Thông tin chung'),
+    heading('Thông tin chung', '— ngày để trống sẽ lấy theo ngày trong lịch'),
     el('div', { className: 'fields' },
       field('Số biên bản (…/NT)', numberInput),
       field('Ngày lập', input(rec, 'date', 'date')),
@@ -511,6 +521,22 @@ async function loadSchedule(buf, what, info) {
   toast(`Đã ${what} ${schedule.length} dòng.`);
 }
 
+/* Lý do dữ liệu đã lưu không dùng được, '' nếu đủ trường. Kiểm tra trước khi nạp để không hỏng phiên đang làm. */
+function dataError(data) {
+  const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x);
+  const strings = (x, ...keys) => isObj(x) && keys.every(k => typeof x[k] === 'string');
+  const list = (x, ...keys) => Array.isArray(x) && x.every(v => strings(v, ...keys));
+  if (!isObj(data) || !Array.isArray(data.schedule)) return 'File không đúng định dạng dữ liệu';
+  const bad = data.schedule.findIndex(r => !strings(r, 'date', 'content', 'qty'));
+  if (bad >= 0) return `Dòng ${bad + 1} của lịch thiếu ngày, nội dung hoặc khối lượng`;
+  const { edits = {}, info = {} } = data;
+  const record = e => strings(e, 'date', 'start', 'end', 'subjects', 'group', 'conclusions') && list(e.items, 'name', 'unit', 'qty');
+  if (!isObj(edits) || !Object.values(edits).every(record)) return 'Biên bản đã sửa trong file bị thiếu trường';
+  const field = ([k, v]) => k === 'supervisors' || k === 'surveyors' ? list(v, 'title', 'name', 'role') : typeof v === 'string';
+  if (!isObj(info) || !Object.entries(info).every(field)) return 'Thông tin chung trong file bị sai định dạng';
+  return '';
+}
+
 async function openFile(file) {
   try {
     const name = file.name.toLowerCase();
@@ -518,7 +544,8 @@ async function openFile(file) {
       if (confirmReplace()) await loadSchedule(await file.arrayBuffer(), 'nhập', keptInfo());
     } else if (name.endsWith('.json')) {
       const data = JSON.parse(await file.text());
-      if (!Array.isArray(data.schedule)) throw new Error('File không đúng định dạng dữ liệu');
+      const problem = dataError(data);
+      if (problem) throw new Error(problem);
       if (confirmReplace()) { load({ ...data, dirty: true }); toast('Đã mở dữ liệu.'); }
     } else throw new Error('Chỉ nhận file .xlsx hoặc .json');
   } catch (err) { console.error(err); toast('Không đọc được file: ' + err.message, { error: true }); }
@@ -626,7 +653,7 @@ document.addEventListener('drop', e => {
 /* Mở lên luôn trống; phiên tự lưu chỉ được mời mở lại. */
 try {
   const saved = JSON.parse(localStorage.getItem(KEY));
-  if (saved?.schedule?.length) previous = saved;
+  if (saved?.schedule?.length && !dataError(saved)) previous = saved;
 } catch { /* không đọc được bộ nhớ trình duyệt */ }
 paintTemplates();
 const watcher = new ResizeObserver(syncOffsets);
