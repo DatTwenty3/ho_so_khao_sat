@@ -27,8 +27,9 @@ def assets(folder, sample, geo_sample):
 
 
 PUBLIC = assets(WEB / "mau", WEB / "mau" / "lich-mau.xlsx", WEB / "mau" / "lich-mau-dia-chat.xlsx")
-LOCAL = assets(WEB / "mau-that", WEB.parent / "5. NHAT KY KS.xlsx",
-               WEB.parent / "khao sat dia chat" / "5. NHAT KY KSDC.xlsx")
+SOURCE = WEB.parent / "1. Hồ sơ gốc"                  # hồ sơ thật của dự án, nằm ngoài repo
+LOCAL = assets(WEB / "mau-that", SOURCE / "Địa hình" / "5. NHAT KY KS.xlsx",
+               SOURCE / "Địa chất" / "5. NHAT KY KSDC.xlsx")
 
 
 def build(files, name):
