@@ -125,14 +125,20 @@ function scheduleFromSheet(rows) {
   const out = [];
   let prevMonth = 0;
   for (const r of rows.slice(hi + 1)) {
-    const d = r[c.day], m = r[c.month];
-    if (!d || !m) continue;
-    if (prevMonth && m < prevMonth) year++;
+    if (!r[c.day] || !r[c.month]) continue;
+    const d = Number(r[c.day]), m = Number(r[c.month]);
+    if (Number.isNaN(d) && Number.isNaN(m)) continue;      // tiêu đề lặp lại, ghi chú
+    // Tháng lùi quá nửa năm mới là sang năm (12 → 1); lùi ít là lịch xếp lộn thứ tự.
+    if (prevMonth - m > 6) year++;
+    const date = `${year}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    const parsed = new Date(date + 'T00:00:00Z');
+    if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date)
+      throw new Error(`Ngày không tồn tại ở dòng dữ liệu thứ ${out.length + 1}: ngày "${r[c.day]}", tháng "${r[c.month]}", năm ${year}`);
     prevMonth = m;
     const flag = v => String(v ?? '').trim() !== '';
     out.push({
       nt: flag(r[c.nt]), nk: flag(r[c.nk]),
-      date: `${year}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`,
+      date,
       content: String(r[c.content] ?? '').replace(/\r/g, '').trim(),
       qty: String(r[c.qty] ?? '').replace(/\r/g, '').trim(),
     });
@@ -168,6 +174,13 @@ const fmtNum = (n, unit) => {
   const s = (Math.round(n * 1e4) / 1e4).toFixed(4);
   return (unit.startsWith('100') ? s.replace(/0{1,2}$/, '') : s.replace(/\.?0+$/, '')).replace('.', ',');
 };
+
+/* Số dòng khối lượng không khớp số công việc thì việc ghép chỉ là phỏng đoán: cần người dùng xem lại. */
+function qtyMismatch(row) {
+  const names = lines(row.content), n = lines(row.qty).length;
+  const work = names.filter(x => !isAccept(x)).length;
+  return n > 0 && n !== names.length && n !== (work || names.length);
+}
 
 /* Ghép từng dòng khối lượng với dòng công việc tương ứng. */
 function dayItems(row) {
@@ -213,21 +226,36 @@ function suggestRecord(schedule, idx, opt) {
   const subjects = (accepted.length ? accepted : lines(row.content)).map(l => cap(baseName(l)));
   const warnings = [];
   let items = [];
+  const doubtful = new Set();          // các dòng lịch góp số liệu mà ghép khối lượng không chắc
+  const check = (from, test) => {
+    for (let i = from; i <= idx; i++)
+      if (qtyMismatch(rows[i]) && lines(rows[i].content).some(l => test(keyOf(l)))) doubtful.add(i);
+  };
   if (!accepted.length) {
+    check(idx, () => true);
     items = dayItems(row).map(i => ({ name: cap(baseName(i.name)), unit: i.unit, qty: i.qty }));
   } else {
     for (const line of accepted) {
       const k = keyOf(line);
-      if (k.startsWith('hoàn thành')) { items.push(...totals(rows.slice(0, idx + 1), () => true, opt.convert)); continue; }
+      if (k.startsWith('hoàn thành')) {
+        check(0, () => true);
+        items.push(...totals(rows.slice(0, idx + 1), () => true, opt.convert));
+        continue;
+      }
       let from = 0;
       for (let i = 0; i < idx; i++)
         if (lines(rows[i].content).some(l => isAccept(l) && keyOf(l) === k)) from = i + 1;
       if (from > 0) warnings.push(`"${cap(baseName(line))}" đã được nghiệm thu một lần trước đó — kiểm tra lại lịch.`);
+      check(from, x => x === k);
       const found = totals(rows.slice(from, idx + 1), x => x === k, opt.convert);
       if (found.length) items.push(...found);
       else items.push({ name: cap(baseName(line)), unit: '', qty: '' });
       if (found.length > 1) warnings.push(`"${cap(baseName(line))}" có nhiều đơn vị khác nhau, không cộng gộp được.`);
     }
+  }
+  if (doubtful.size) {
+    const at = [...doubtful].sort((a, b) => a - b).map(i => i + 1).join(', ');
+    warnings.push(`Số dòng khối lượng không khớp số công việc ở dòng ${at} của lịch — kiểm tra lại.`);
   }
   return {
     number: docNo(rows, idx, 'nt'), numberEdited: false,

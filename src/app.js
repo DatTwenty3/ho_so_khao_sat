@@ -76,8 +76,29 @@ async function run(fn) {
 }
 
 /* ---------- Dữ liệu dẫn xuất ---------- */
-/* Biên bản được sửa tay lưu theo ngày + nội dung của dòng, để chèn/xoá dòng khác không lệch. */
-const editKey = row => row.date + '|' + row.content;
+/* Biên bản được sửa tay lưu theo mã riêng của dòng, nên chèn/xoá/sửa dòng không làm lệch,
+   và hai dòng giống hệt nhau vẫn tách riêng. */
+const editKey = row => row.id;
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+/* Cấp mã cho dòng chưa có. Bản lưu cũ khoá biên bản sửa tay theo "ngày|nội dung": chuyển sang mã. */
+function withIds(data) {
+  const old = data.edits || {}, edits = {}, used = new Set();
+  const schedule = data.schedule.map(row => {
+    const id = row.id && !used.has(row.id) ? row.id : newId();
+    used.add(id);
+    const edit = old[row.id] ?? old[row.date + '|' + row.content];
+    if (edit) edits[id] = structuredClone(edit);
+    return { ...row, id };
+  });
+  return { ...data, schedule, edits };
+}
+/* Ngày lùi so với dòng trên: chỉ nhắc, vì số hồ sơ đánh theo thứ tự dòng. */
+function dateWarning(i) {
+  const { date } = state.schedule[i];
+  const before = state.schedule.slice(0, i).reverse().find(r => r.date);
+  return date && before && date < before.date ? 'Sớm hơn dòng trên' : '';
+}
+const qtyWarning = i => qtyMismatch(state.schedule[i]) ? 'Lệch số dòng công việc' : '';
 /* Số biên bản theo thứ tự dòng nghiệm thu, trừ khi người dùng tự gõ số khác. Bản sửa lưu từ trước
    không có cờ numberEdited: '02' khi đó là số mặc định nên cũng thay theo STT. */
 function record(i) {
@@ -305,20 +326,30 @@ function renderSchedule() {
       return b;
     };
     const day = el('div', { className: 'day', textContent: weekday(row.date) });
+    const warn = check => {
+      const box = el('div', { className: 'rowwarn' });
+      const paint = () => {
+        const text = check(i);
+        box.hidden = !text;
+        box.replaceChildren(icon('alert'), text);
+      };
+      painters.push(paint);
+      paint();
+      return box;
+    };
     const field = (key, node) => {
       node.value = row[key];
       node.setAttribute('aria-label', { date: 'Ngày', content: 'Nội dung công việc', qty: 'Khối lượng' }[key]);
       node.oninput = () => {
-        const old = editKey(row), oldDate = row.date;
+        const oldDate = row.date;
         row[key] = node.value;
-        if (state.edits[old] && editKey(row) !== old) { state.edits[editKey(row)] = state.edits[old]; delete state.edits[old]; }
         if (key === 'date') {
           // Ngày trong biên bản đã sửa tay đi theo ngày của dòng, trừ ngày người dùng đã chọn khác.
           const edit = state.edits[editKey(row)];
           if (edit) for (const p of ['date', 'start', 'end']) if (edit[p] === oldDate) edit[p] = row.date;
           day.textContent = weekday(row.date);
-          repaintChips();
         }
+        repaintChips();
         changed();
       };
       return node;
@@ -326,10 +357,10 @@ function renderSchedule() {
     const area = key => field(key, el('textarea', { rows: Math.max(1, row[key].split('\n').length) }));
     tr.append(
       el('td', { className: 'stt', textContent: i + 1 }),
-      el('td', {}, field('date', el('input', { type: 'date' })), day),
+      el('td', {}, field('date', el('input', { type: 'date' })), day, warn(dateWarning)),
       el('td', {}, chip('nk', 'Nhật ký'), chip('nt', 'Nghiệm thu')),
       el('td', {}, area('content')),
-      el('td', {}, area('qty')),
+      el('td', {}, area('qty'), warn(qtyWarning)),
       el('td', { className: 'rowtools' },
         el('button', { className: 'btn ghost icon', title: 'Chèn ngày bên dưới', onclick: () => insertRow(i + 1) }, icon('plus')),
         el('button', { className: 'btn ghost danger icon', title: 'Xoá dòng này', onclick: () => removeRow(i) }, icon('close'))));
@@ -342,7 +373,7 @@ function insertRow(at) {
   const prev = state.schedule[at - 1];
   const d = prev && prev.date ? new Date(prev.date + 'T00:00:00Z') : new Date();
   if (prev) d.setUTCDate(d.getUTCDate() + 1);
-  state.schedule.splice(at, 0, { nt: false, nk: true, date: d.toISOString().slice(0, 10), content: '', qty: '' });
+  state.schedule.splice(at, 0, { id: newId(), nt: false, nk: true, date: d.toISOString().slice(0, 10), content: '', qty: '' });
   filter = 'all';
   $('search').value = '';
   $$('#filter button').forEach(b => b.classList.toggle('on', b.dataset.f === 'all'));
@@ -477,6 +508,8 @@ function renderDiaries() {
         if (it.qty) li.append(el('span', { className: 'qty', textContent: `${it.qty} ${it.unit}`.trim() }));
         return li;
       }) : [el('li', { textContent: '(chưa có nội dung)' })])),
+      ...(qtyMismatch(row) ? [el('div', { className: 'notice' }, icon('alert'),
+        el('span', { textContent: 'Số dòng khối lượng không khớp số công việc — kiểm tra lại.' }))] : []),
       el('footer', {},
         el('button', { className: 'btn ghost', onclick: () => {
           const i = state.schedule.indexOf(row);
@@ -501,7 +534,7 @@ function confirmReplace() {
 
 function load(data) {
   // Tuỳ chọn tô vàng không lấy theo dữ liệu đã lưu: mỗi lần mở trang đều mặc định bỏ.
-  state = { ...blank(), ...data, noHighlight: state.noHighlight };
+  state = { ...blank(), ...withIds(data), noHighlight: state.noHighlight };
   selected = null;
   tab = 'lich';
   filter = 'all';
@@ -518,7 +551,12 @@ const keptInfo = () => structuredClone((state.schedule.length ? state.info : pre
 async function loadSchedule(buf, what, info) {
   const schedule = scheduleFromSheet(await readXlsx(buf));
   load({ schedule, info });
-  toast(`Đã ${what} ${schedule.length} dòng.`);
+  const notes = [`Đã ${what} ${schedule.length} dòng.`];
+  const years = [...new Set(schedule.map(r => r.date.slice(0, 4)))];
+  if (years.length > 1) notes.push(`Lịch kéo qua các năm ${years.join(', ')}, kiểm tra lại cột ngày.`);
+  const doubtful = state.schedule.filter((_, i) => dateWarning(i) || qtyWarning(i)).length;
+  if (doubtful) notes.push(`${doubtful} dòng có cảnh báo trong bảng.`);
+  toast(notes.join(' '), notes.length > 1 ? { ms: 10000 } : {});
 }
 
 /* Lý do dữ liệu đã lưu không dùng được, '' nếu đủ trường. Kiểm tra trước khi nạp để không hỏng phiên đang làm. */
