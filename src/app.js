@@ -20,7 +20,7 @@ const stash = {};                    // việc đang làm của chế độ khô
 let templates = { ...MODES[mode].builtin };
 let tplNames = { nk: null, bb: null };
 
-const blank = () => ({ schedule: [], holes: {}, edits: {}, info: {}, convert: true, noHighlight: true, dirty: false, savedAt: null });
+const blank = () => ({ schedule: [], holes: {}, edits: {}, conflicts: {}, info: {}, convert: true, noHighlight: true, dirty: false, savedAt: null });
 let state = blank();
 let previous = null;                 // phiên đã tự lưu, chỉ nạp khi người dùng bấm "Tiếp tục"
 let tab = 'lich', filter = 'all', selected = null;
@@ -82,7 +82,13 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 async function run(fn) {
-  try { toast('Đang tạo file…', { ms: 60000 }); await fn(); toast('Đã tạo xong, kiểm tra thư mục Tải xuống.'); }
+  try {
+    toast('Đang tạo file…', { ms: 60000 });
+    await fn();
+    const left = issues().length;
+    if (left) toast(`Đã tạo xong. Còn ${left} mục cần xem lại.`, { ms: 10000, action: { label: 'Xem', run: () => go('soat') } });
+    else toast('Đã tạo xong, kiểm tra thư mục Tải xuống.');
+  }
   catch (e) { console.error(e); toast('Lỗi: ' + e.message, { error: true }); }
 }
 
@@ -106,7 +112,9 @@ function withIds(data) {
     }
     return { ...row, id };
   });
-  return { ...data, schedule, edits };
+  // Ghi chú "Excel cũng đổi" gắn theo khoá biên bản, khoá đi theo mã dòng.
+  const conflicts = Object.fromEntries(Object.entries(data.conflicts || {}).filter(([k]) => edits[k]));
+  return { ...data, schedule, edits, conflicts };
 }
 /* Ngày lùi so với dòng trên: chỉ nhắc, vì số hồ sơ đánh theo thứ tự dòng. */
 function dateWarning(i) {
@@ -119,9 +127,11 @@ const diaryRows = () => state.schedule.filter(r => r.nk && r.date);
 const diaryItems = row => geo() ? geoDayItems(row) : dayItems(row);
 const diaryFill = () => geo() ? fillGeoDiaryXml : fillDiaryXml;
 /* Mỗi biên bản: { key, i (dòng lịch), type }. Địa chất có nhiều biên bản trên một ngày. */
-const recordRefs = () => geo() ? geoRefs(state.schedule)
-  : state.schedule.flatMap((row, i) => row.nt && row.date ? [{ key: row.id, i, type: 'NT' }] : []);
-const suggest = ref => geo() ? geoSuggest(state, ref) : suggestRecord(state.schedule, ref.i, state);
+const refsOf = data => geo() ? geoRefs(data.schedule)
+  : data.schedule.flatMap((row, i) => row.nt && row.date ? [{ key: row.id, i, type: 'NT' }] : []);
+const suggestOf = (data, ref) => geo() ? geoSuggest(data, ref) : suggestRecord(data.schedule, ref.i, data);
+const recordRefs = () => refsOf(state);
+const suggest = ref => suggestOf(state, ref);
 /* Số biên bản theo thứ tự dòng nghiệm thu, trừ khi người dùng tự gõ số khác. Bản sửa lưu từ trước
    không có cờ numberEdited: '02' khi đó là số mặc định nên cũng thay theo STT. */
 function record(ref) {
@@ -177,6 +187,103 @@ async function buildAll() {
   return out;
 }
 
+/* ---------- Giữ bản sửa tay khi nhập lại lịch ---------- */
+/* Trộn 3 phía: base = đề xuất từ lịch cũ, mine = bản sửa tay, theirs = đề xuất từ lịch mới.
+   Ô không sửa lấy theo lịch mới; ô cả hai cùng đổi thì giữ bản sửa tay và gọi onClash. */
+function merge(base, mine, theirs, onClash) {
+  if (same(mine, base)) return theirs;
+  if (same(theirs, base) || same(mine, theirs)) return mine;
+  const all = [base, mine, theirs];
+  if (all.every(Array.isArray) && base.length === mine.length && base.length === theirs.length)
+    return mine.map((m, i) => merge(base[i], m, theirs[i], onClash));
+  if (all.every(v => v && typeof v === 'object' && !Array.isArray(v)))
+    return Object.fromEntries(Object.keys(mine).map(k => [k, merge(base[k], mine[k], theirs[k], onClash)]));
+  onClash();
+  return mine;
+}
+
+/* old, next đã có mã dòng. Trả về bản sửa tay theo khoá của lịch mới, chỗ xung đột, số bản mất chỗ. */
+function carryEdits(old, next) {
+  const oldRefs = refsOf(old), newRefs = refsOf(next), used = new Set();
+  const edits = {}, conflicts = {};
+  let lost = 0;
+  for (const [key, mine] of Object.entries(old.edits)) {
+    const was = oldRefs.find(r => r.key === key);
+    if (!was) continue;                 // dòng đã bỏ đánh dấu nghiệm thu: bản sửa vốn không dùng
+    const oldRow = old.schedule[was.i], row = r => next.schedule[r.i];
+    const alike = newRefs.filter(r => !used.has(r.key) && r.type === was.type && r.hole?.key === was.hole?.key);
+    const now = alike.find(r => row(r).date === oldRow.date && row(r).content === oldRow.content)
+      || alike.find(r => row(r).date === oldRow.date)
+      || alike.find(r => row(r).content === oldRow.content)
+      || (was.hole && alike[0]);        // biên bản hố khoan: mỗi hố mỗi loại chỉ có một
+    if (!now) { lost++; continue; }
+    used.add(now.key);
+    const base = suggestOf(old, was), theirs = suggestOf(next, now);
+    const merged = { ...theirs }, clashed = new Set(old.conflicts?.[key] || []);
+    for (const field of Object.keys(mine)) {
+      if (field === 'warnings') continue;
+      merged[field] = merge(base[field], mine[field], theirs[field], () => { if (field !== 'number') clashed.add(field); });
+    }
+    // Không còn gì khác đề xuất mới thì thôi giữ.
+    if (Object.keys(merged).every(f => f === 'warnings' || f === 'numberEdited' || same(merged[f], theirs[f]))) continue;
+    edits[now.key] = merged;
+    if (clashed.size) conflicts[now.key] = [...clashed];
+  }
+  return { edits, conflicts, lost };
+}
+
+const FIELD_NAMES = {
+  date: 'ngày lập', start: 'ngày bắt đầu', end: 'ngày kết thúc', subjects: 'đối tượng kiểm tra', group: 'tên nhóm',
+  items: 'bảng khối lượng', conclusions: 'kết luận', hangMuc: 'hạng mục', samples: 'bảng mẫu', layers: 'bảng lấp',
+  holeLabel: 'hố khoan', time: 'giờ lấp', fillDate: 'ngày lấp',
+};
+const conflictText = fields =>
+  `Excel mới cũng đổi ${fields.map(f => FIELD_NAMES[f] || f).join(', ')}; đang giữ bản bạn sửa tay.`;
+
+/* ---------- Cần xem lại ---------- */
+/* Mọi chỗ nghi vấn, gom một nơi: { where, text, row (dòng lịch) | key (biên bản) }. */
+function issues() {
+  const out = [];
+  state.schedule.forEach((row, i) => {
+    const where = `Lịch · dòng ${i + 1} · ${row.date ? dmy(row.date) : 'chưa có ngày'}`;
+    const texts = [dateWarning(i), qtyWarning(i)];
+    if (!row.date && (row.nk || row.nt)) texts.push('Chưa có ngày nên dòng này không được xuất');
+    texts.filter(Boolean).forEach(text => out.push({ where, text, row: i }));
+  });
+  for (const ref of recordRefs()) {
+    const rec = record(ref);
+    const where = `Biên bản ${rec.number}/${ref.type} · ${dmy(state.schedule[ref.i].date)}${ref.hole ? ' · ' + ref.hole.label : ''}`;
+    const texts = [...rec.warnings];
+    if (state.conflicts[ref.key]) texts.push(conflictText(state.conflicts[ref.key]));
+    if (ref.type === 'NTLLK' && !String(rec.time ?? '').trim()) texts.push('Chưa nhập giờ lấp hố (file sẽ in dấu chấm).');
+    texts.forEach(text => out.push({ where, text, key: ref.key }));
+  }
+  return out;
+}
+
+function showRow(i) {
+  resetFilter();
+  go('lich');
+  const tr = document.querySelector(`#rows tr[data-i="${i}"]`);
+  tr.scrollIntoView({ block: 'center' });
+  tr.querySelector('textarea').focus({ preventScroll: true });
+}
+
+function openIssue(issue) {
+  if (!issue.key) return showRow(issue.row);
+  selected = issue.key;
+  go('bb');
+  document.querySelector('#recordList .item.on')?.scrollIntoView({ block: 'nearest' });
+}
+
+function renderIssues() {
+  const list = issues();
+  $('soatNone').hidden = !!list.length;
+  $('soatList').hidden = !list.length;
+  $('soatList').replaceChildren(...list.map(issue => el('button', { className: 'issue', onclick: () => openIssue(issue) },
+    icon('alert'), el('span', {}, el('b', { textContent: issue.where }), el('span', { textContent: issue.text })))));
+}
+
 const exporters = {
   all: () => run(async () => {
     const files = await buildAll();
@@ -196,6 +303,11 @@ function updateCounts() {
   $('nLich').textContent = state.schedule.length;
   $('nBb').textContent = bb;
   $('nNk').textContent = nk;
+  const left = state.schedule.length ? issues().length : 0;
+  $('nSoat').textContent = left;
+  $('nSoat').classList.toggle('warn', left > 0);
+  $('goSoat').hidden = !left;
+  $('goSoat').replaceChildren(icon('alert'), `${left} mục cần xem lại`);
   $('allInfo').textContent = geo()
     ? `${nk} nhật ký và ${bb} biên bản, chia thư mục theo loại; kèm bìa và trang thông tin chung của sổ nhật ký (giữ nguyên như mẫu).`
     : `${nk} nhật ký và ${bb} biên bản nghiệm thu, chia sẵn thành hai thư mục.`;
@@ -231,6 +343,7 @@ function show() {
   if (tab === 'lich') renderSchedule();
   if (tab === 'bb') renderRecords();
   if (tab === 'nk') renderDiaries();
+  if (tab === 'soat') renderIssues();
 }
 
 function go(name) { tab = name; show(); window.scrollTo(0, 0); }
@@ -502,7 +615,7 @@ function renderRecords() {
   const paintItem = ref => {
     const row = state.schedule[ref.i], rec = record(ref);
     const title = el('b', {}, `Số ${rec.number}/${ref.type} · ${dmy(row.date)}`);
-    if (rec.warnings.length) title.append(el('span', { className: 'pill warn' }, icon('alert'), 'kiểm tra'));
+    if (rec.warnings.length || state.conflicts[ref.key]) title.append(el('span', { className: 'pill warn' }, icon('alert'), 'kiểm tra'));
     if (state.edits[ref.key]) title.append(el('span', { className: 'pill edit', textContent: 'đã sửa' }));
     const what = ref.hole ? `${GEO_TYPES[ref.type].name} · ${ref.hole.label}` : lines(rec.subjects).join(' · ') || '(chưa có đối tượng)';
     items.get(ref.key).replaceChildren(title, el('span', { className: 'sub', textContent: what }));
@@ -522,11 +635,16 @@ function renderEditor(ref, repaint) {
   const rec = structuredClone(record(ref));
   const auto = suggest(ref);
   const reset = el('button', { className: 'btn ghost', disabled: !state.edits[key], onclick: () => {
-    const old = state.edits[key];
+    const old = state.edits[key], clash = state.conflicts[key];
+    const redraw = () => { persist(); updateCounts(); renderRecords(); };
     delete state.edits[key];
-    persist();
-    renderRecords();
-    toast('Đã lấy lại nội dung đề xuất.', { ms: 7000, action: { label: 'Hoàn tác', run: () => { state.edits[key] = old; persist(); renderRecords(); } } });
+    delete state.conflicts[key];
+    redraw();
+    toast('Đã lấy lại nội dung đề xuất.', { ms: 7000, action: { label: 'Hoàn tác', run: () => {
+      state.edits[key] = old;
+      if (clash) state.conflicts[key] = clash;
+      redraw();
+    } } });
   } }, icon('reset'), 'Đề xuất lại từ lịch');
   const touch = () => { state.edits[key] = rec; reset.disabled = false; changed(); repaint(); };
 
@@ -597,6 +715,8 @@ function renderEditor(ref, repaint) {
           download(await makeRecord(ref), fileNames([[now.number, now.date, prefixOf(ref)]])[0]);
         }) }, icon('download'), 'Tải biên bản này'))),
     ...auto.warnings.map(w => el('div', { className: 'notice' }, icon('alert'), el('span', { textContent: w }))),
+    ...(state.conflicts[key] ? [el('div', { className: 'notice' }, icon('alert'), el('span', { textContent: conflictText(state.conflicts[key]) }),
+      el('button', { className: 'btn', onclick: () => { delete state.conflicts[key]; persist(); updateCounts(); renderRecords(); } }, 'Đã xem'))] : []),
     heading('Thông tin chung', '— ngày để trống sẽ lấy theo ngày trong lịch'),
     el('div', { className: 'fields' },
       field(`Số biên bản (…/${ref.type})`, numberInput),
@@ -625,23 +745,18 @@ function renderDiaries() {
       }) : [el('li', { textContent: '(chưa có nội dung)' })])),
       ...(warning ? [el('div', { className: 'notice' }, icon('alert'), el('span', { textContent: warning + ' — kiểm tra lại.' }))] : []),
       el('footer', {},
-        el('button', { className: 'btn ghost', onclick: () => {
-          const i = state.schedule.indexOf(row);
-          resetFilter();
-          go('lich');
-          const tr = document.querySelector(`#rows tr[data-i="${i}"]`);
-          tr.scrollIntoView({ block: 'center' });
-          tr.querySelector('textarea').focus({ preventScroll: true });
-        } }, icon('pencil'), 'Sửa'),
+        el('button', { className: 'btn ghost', onclick: () => showRow(state.schedule.indexOf(row)) }, icon('pencil'), 'Sửa'),
         el('button', { className: 'btn', onclick: () => run(async () => download(await makeDiary(row), fileNames([[diaryNo(row), row.date, 'NK']])[0])) }, icon('download'), 'Tải')));
   }));
 }
 
 /* ---------- Nạp dữ liệu ---------- */
 /* Chỉ hỏi khi sắp thay mất phần người dùng đã tự nhập. */
-function confirmReplace() {
+function confirmReplace(keepsRecords = false) {
   const old = state.schedule.length ? state : previous;
-  return !old || old.dirty === false || confirm('Dữ liệu bạn đã nhập hoặc sửa trước đó sẽ bị thay thế. Tiếp tục?');
+  return !old || old.dirty === false || confirm(keepsRecords
+    ? 'Lịch sẽ được thay bằng nội dung Excel (chỗ bạn sửa trên bảng lịch sẽ mất). Biên bản bạn đã sửa tay được giữ lại. Tiếp tục?'
+    : 'Dữ liệu bạn đã nhập hoặc sửa trước đó sẽ bị thay thế. Tiếp tục?');
 }
 
 function load(data) {
@@ -659,12 +774,28 @@ function load(data) {
 /* Thông tin chung đã sửa đi theo công trình, không mất khi nhập lịch Excel khác. */
 const keptInfo = () => structuredClone((state.schedule.length ? state.info : previous?.info) || {});
 
-async function loadSchedule(buf, what, info) {
+/* carry: nhập lại lịch của cùng công trình, giữ biên bản đã sửa tay. */
+async function loadSchedule(buf, what, info, carry) {
   const sheets = await readSheets(buf);
   const schedule = scheduleFromSheet(sheets[0].rows);
   const holes = holeSheets(sheets);
-  load({ schedule, info, holes: geo() ? holes : {} });
+  const current = state.schedule.length ? state : previous;
+  const old = carry && current && Object.keys(current.edits || {}).length ? structuredClone(current) : null;
+  let next = withIds({ schedule, info, holes: geo() ? holes : {} });
+  let kept = null;
+  if (old) {
+    const convert = old.convert ?? true;
+    kept = carryEdits({ ...blank(), ...withIds(old) }, { ...next, convert });
+    const count = Object.keys(kept.edits).length;
+    next = { ...next, convert, edits: kept.edits, conflicts: kept.conflicts, dirty: count > 0 };
+  }
+  load(next);
   const notes = [`Đã ${what} ${schedule.length} dòng.`];
+  const count = kept ? Object.keys(kept.edits).length : 0;
+  const clashes = kept ? Object.keys(kept.conflicts).length : 0;
+  if (count) notes.push(`Giữ lại ${count} biên bản đã sửa tay.`);
+  if (clashes) notes.push(`${clashes} biên bản có chỗ Excel cũng đổi.`);
+  if (kept?.lost) notes.push(`${kept.lost} biên bản sửa tay không còn dòng tương ứng nên bị bỏ.`);
   const found = Object.keys(holes).length;
   if (!geo() && found) notes.push('File có bảng lấp hố khoan: nếu là hồ sơ địa chất, chọn "Địa chất" rồi nhập lại.');
   if (geo() && !found) notes.push('File không có sheet bảng lấp hố khoan.');
@@ -672,7 +803,8 @@ async function loadSchedule(buf, what, info) {
   if (years.length > 1) notes.push(`Lịch kéo qua các năm ${years.join(', ')}, kiểm tra lại cột ngày.`);
   const doubtful = state.schedule.filter((_, i) => dateWarning(i) || qtyWarning(i)).length;
   if (doubtful) notes.push(`${doubtful} dòng có cảnh báo trong bảng.`);
-  toast(notes.join(' '), notes.length > 1 ? { ms: 10000 } : {});
+  const undo = kept && (kept.lost || clashes) ? { label: 'Hoàn tác', run: () => { load(old); toast('Đã trở lại dữ liệu trước khi nhập.'); } } : null;
+  toast(notes.join(' '), notes.length > 1 ? { ms: 12000, action: undo } : {});
 }
 
 /* Lý do dữ liệu đã lưu không dùng được, '' nếu đủ trường. Kiểm tra trước khi nạp để không hỏng phiên đang làm. */
@@ -692,6 +824,9 @@ function dataError(data) {
   if (!isObj(edits) || !Object.values(edits).every(record)) return 'Biên bản đã sửa trong file bị thiếu trường';
   const { holes = {} } = data;
   if (!isObj(holes) || !Object.values(holes).every(v => list(v, ...layer))) return 'Bảng lấp hố khoan trong file bị sai định dạng';
+  const { conflicts = {} } = data;
+  if (!isObj(conflicts) || !Object.values(conflicts).every(v => Array.isArray(v) && v.every(f => typeof f === 'string')))
+    return 'Ghi chú xung đột trong file bị sai định dạng';
   const field = ([k, v]) => k === 'supervisors' || k === 'surveyors' ? list(v, 'title', 'name', 'role') : typeof v === 'string';
   if (!isObj(info) || !Object.entries(info).every(field)) return 'Thông tin chung trong file bị sai định dạng';
   return '';
@@ -701,7 +836,7 @@ async function openFile(file) {
   try {
     const name = file.name.toLowerCase();
     if (name.endsWith('.xlsx')) {
-      if (confirmReplace()) await loadSchedule(await file.arrayBuffer(), 'nhập', keptInfo());
+      if (confirmReplace(true)) await loadSchedule(await file.arrayBuffer(), 'nhập', keptInfo(), true);
     } else if (name.endsWith('.json')) {
       const data = JSON.parse(await file.text());
       const problem = dataError(data);
@@ -712,10 +847,12 @@ async function openFile(file) {
   } catch (err) { console.error(err); toast('Không đọc được file: ' + err.message, { error: true }); }
 }
 
+/* Bản trên máy nhúng lịch thật của dự án: nạp lại như nhập chính file Excel đó. */
 async function loadSample() {
-  if (!confirmReplace()) return;
-  try { await loadSchedule(b64(MODES[mode].sample), 'tải dữ liệu mẫu,', {}); }
-  catch (err) { console.error(err); toast('Không tải được dữ liệu mẫu: ' + err.message, { error: true }); }
+  const real = !!ASSETS.project;
+  if (!confirmReplace(real)) return;
+  try { await loadSchedule(b64(MODES[mode].sample), real ? 'mở lịch dự án,' : 'tải dữ liệu mẫu,', real ? keptInfo() : {}, real); }
+  catch (err) { console.error(err); toast((real ? 'Không mở được lịch dự án: ' : 'Không tải được dữ liệu mẫu: ') + err.message, { error: true }); }
 }
 
 /* ---------- File mẫu Word ---------- */
@@ -762,6 +899,7 @@ $$('[data-reset]').forEach(b => { b.onclick = () => {
   loadDefaults();
 }; });
 
+$('goSoat').onclick = () => go('soat');
 $('loadSample').onclick = loadSample;
 $('emptySample').onclick = loadSample;
 $('emptyManual').onclick = () => {
@@ -815,6 +953,9 @@ document.addEventListener('drop', e => {
   const file = e.dataTransfer.files[0];
   if (file) openFile(file);
 });
+
+if (ASSETS.project)
+  for (const id of ['loadSample', 'emptySample']) $(id).replaceChildren(icon('folder'), 'Mở lịch dự án');
 
 /* Mở lên luôn trống; phiên tự lưu chỉ được mời mở lại. */
 previous = savedSession();

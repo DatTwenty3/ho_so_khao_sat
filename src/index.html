@@ -165,6 +165,18 @@
   .members.edited-list { border-left:3px solid var(--acc); padding-left:8px; }
   .cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; }
 
+  /* Cần xem lại */
+  .badge.warn, .tab.on .badge.warn { background:var(--amber-soft); color:var(--amber); }
+  .issues { padding:6px; display:flex; flex-direction:column; }
+  .issue { display:flex; gap:10px; align-items:flex-start; width:100%; text-align:left; font:inherit; color:inherit; background:none; border:0; border-bottom:1px solid var(--line); padding:10px 12px; cursor:pointer; }
+  .issue:last-child { border-bottom:0; }
+  .issue:hover { background:#f4f6fb; }
+  .issue .ic { color:var(--amber); margin-top:2px; }
+  .issue b { display:block; }
+  .issue span span { color:var(--mute); font-size:13px; }
+  #goSoat { color:var(--amber); }
+  .notice .btn { margin-left:auto; padding:2px 10px; }
+
   /* Xuất file */
   .export { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:14px; }
   .export .card { padding:18px 20px; display:flex; flex-direction:column; gap:10px; align-items:flex-start; }
@@ -181,6 +193,19 @@
   #toast.error { background:var(--red); }
   #toast .ic { width:18px; height:18px; }
   #toast button { font:inherit; font-weight:700; background:none; border:0; color:#9fc0ff; cursor:pointer; white-space:nowrap; }
+
+  /* Cửa sổ vừa: thu hàng tab để vẫn nằm trên một dòng */
+  @media (max-width:1100px) {
+    .tabs { gap:0; }
+    .tab { padding-left:7px; padding-right:7px; font-size:13px; }
+    .tab .badge { margin-left:3px; min-width:18px; padding:0 4px; }
+    .tabs .btn { padding-left:8px; padding-right:8px; font-size:13px; }
+  }
+  @media (min-width:821px) and (max-width:900px), (min-width:700px) and (max-width:820px) {
+    .tab { padding-left:4px; padding-right:4px; font-size:12px; }
+    .tab .badge { font-size:10.5px; min-width:16px; padding:0 3px; }
+    .tabs .btn { font-size:12px; gap:4px; }
+  }
 
   @media (max-width:820px) {
     .split { grid-template-columns:minmax(0,1fr); }
@@ -238,6 +263,7 @@
     <button class="tab on" data-tab="lich">Lịch công việc<span class="badge" id="nLich">0</span></button>
     <button class="tab" data-tab="bb">Biên bản nghiệm thu<span class="badge" id="nBb">0</span></button>
     <button class="tab" data-tab="nk">Nhật ký<span class="badge" id="nNk">0</span></button>
+    <button class="tab" data-tab="soat">Cần xem lại<span class="badge" id="nSoat">0</span></button>
     <button class="tab" data-tab="xuat">Xuất file &amp; mẫu</button>
     <span class="spacer"></span>
     <button class="btn primary" data-export="all"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Xuất tất cả (.zip)</button>
@@ -318,11 +344,20 @@
     <p class="hint" id="nkNone">Chưa có ngày nào đánh dấu “Nhật ký” trong lịch.</p>
   </section>
 
+  <section id="soat" class="page">
+    <div class="toolbar">
+      <p class="hint" style="margin:0">Những chỗ nên xem trước khi xuất hồ sơ. Bấm vào một mục để tới đúng chỗ. Trang không tự sửa số liệu.</p>
+    </div>
+    <div class="card issues" id="soatList"></div>
+    <p class="hint" id="soatNone">Không còn mục nào cần xem lại.</p>
+  </section>
+
   <section id="xuat" class="page">
     <div class="export">
       <div class="card">
         <h2>Toàn bộ hồ sơ</h2>
         <p class="grow" id="allInfo"></p>
+        <button class="btn" id="goSoat" hidden></button>
         <button class="btn primary big" data-export="all"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Xuất tất cả (.zip)</button>
       </div>
       <div class="card">

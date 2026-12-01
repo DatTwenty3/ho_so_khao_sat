@@ -58,8 +58,10 @@ def find_project(arg):
     return None
 
 
-def build(files, name):
+def build(files, name, project=None):
     data = {k: base64.b64encode(p.read_bytes()).decode("ascii") for k, p in files.items()}
+    if project:
+        data["project"] = project          # bản trên máy: dữ liệu nhúng là dữ liệu thật của dự án
     src = WEB / "src"
     html = (src / "index.html").read_text(encoding="utf-8")
     parts = {
@@ -89,7 +91,7 @@ def main():
             print("  ", p)
         return
     print("Dự án:", project)
-    build(files, "ho-so-khao-sat.html")
+    build(files, "ho-so-khao-sat.html", project.name)
 
 
 if __name__ == "__main__":
