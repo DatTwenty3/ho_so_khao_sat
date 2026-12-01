@@ -66,7 +66,7 @@ def build(files, name, project=None):
     html = (src / "index.html").read_text(encoding="utf-8")
     parts = {
         "/*__ASSETS__*/": "const ASSETS = " + json.dumps(data) + ";",
-        "/*__CORE__*/": "\n".join((src / n).read_text(encoding="utf-8") for n in ("core.js", "info.js", "geo.js")),
+        "/*__CORE__*/": "\n".join((src / n).read_text(encoding="utf-8") for n in ("core.js", "info.js", "geo.js", "extra.js")),
         "/*__APP__*/": (src / "app.js").read_text(encoding="utf-8"),
     }
     for marker, code in parts.items():

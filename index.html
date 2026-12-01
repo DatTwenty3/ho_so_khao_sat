@@ -8,9 +8,9 @@
   :root {
     color-scheme: light;
     --head:0px; --bar:0px;
-    --bg:#f3f5f9; --card:#fff; --line:#e2e6ee; --line2:#cdd3df; --ink:#172033; --mute:#667391;
+    --bg:#f3f5f9; --card:#fff; --line:#e2e6ee; --line2:#cdd3df; --ink:#172033; --mute:#56627f;
     --acc:#2457d6; --acc-d:#1b45b0; --acc-soft:#e9effd;
-    --amber:#b86e00; --amber-soft:#fff4dd; --green:#12805c; --green-soft:#e2f5ec; --red:#c0392b; --red-soft:#fdecea;
+    --amber:#8a5200; --amber-soft:#fff4dd; --green:#0e6b4d; --green-soft:#e2f5ec; --red:#c0392b; --red-soft:#fdecea;
     --radius:12px; --shadow:0 1px 2px rgba(20,30,60,.06), 0 4px 16px rgba(20,30,60,.05);
   }
   * { box-sizing:border-box; }
@@ -109,7 +109,7 @@
   .rowwarn { display:flex; gap:4px; align-items:flex-start; font-size:12px; line-height:1.35; color:var(--amber); padding:2px 0 0 10px; }
   .rowwarn .ic { width:13px; height:13px; margin-top:1px; }
   .diary .notice { margin:0 0 10px; }
-  .chip { display:flex; align-items:center; justify-content:center; gap:4px; width:100%; font:inherit; font-size:12px; font-weight:600; white-space:nowrap; border-radius:20px; padding:2px 10px; margin-bottom:5px; cursor:pointer; border:1px dashed var(--line2); background:transparent; color:#98a2b8; }
+  .chip { display:flex; align-items:center; justify-content:center; gap:4px; width:100%; font:inherit; font-size:12px; font-weight:600; white-space:nowrap; border-radius:20px; padding:2px 10px; margin-bottom:5px; cursor:pointer; border:1px dashed var(--line2); background:transparent; color:#56627f; }
   .chip .ic { width:13px; height:13px; stroke-width:2.6; }
   .chip.nk[aria-pressed=true] { border:1px solid transparent; background:var(--green-soft); color:var(--green); }
   .chip.nt[aria-pressed=true] { border:1px solid transparent; background:var(--amber-soft); color:var(--amber); }
@@ -165,6 +165,38 @@
   .members.edited-list { border-left:3px solid var(--acc); padding-left:8px; }
   .cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; }
 
+  /* Menu phụ ở đầu trang */
+  .menu { position:relative; }
+  .menu-pop { position:absolute; right:0; top:calc(100% + 4px); z-index:30; background:var(--card); border:1px solid var(--line2); border-radius:10px; box-shadow:var(--shadow); padding:4px; }
+  .lbl-short { display:none; }
+
+  /* Bảng lịch dạng gọn */
+  .chips .chip:last-child { margin-bottom:0; }
+  .morelines { display:none; }
+  .sched.compact td { padding:2px 6px; vertical-align:top; }
+  .sched.compact .day { display:none; }
+  .sched.compact .stt { padding-top:8px; }
+  .sched.compact .chips { display:flex; gap:4px; padding-top:3px; }
+  .sched.compact .chip { margin:0; padding:1px 6px; }
+  .sched.compact input[type=date] { padding:3px 6px; }
+  .sched.compact textarea { field-sizing:fixed; height:30px; min-height:30px; padding:3px 6px; resize:none; overflow:hidden; white-space:pre; }
+  .sched.compact textarea:focus { field-sizing:content; height:auto; overflow:auto; white-space:pre-wrap; }
+  .sched.compact .morelines:not([hidden]) { display:block; font-size:11px; color:var(--mute); padding-left:7px; line-height:1.2; }
+  .sched.compact td:focus-within .morelines { display:none; }
+  .sched.compact .rowtools { padding-top:2px; }
+  @media (min-width:901px) { .sched.compact th:nth-child(5) { width:180px !important; } }
+
+  /* Giờ lấp hố */
+  .times { padding:10px 14px; margin-bottom:12px; }
+  .times summary { cursor:pointer; }
+  .times summary span { color:var(--mute); margin-left:8px; font-size:13px; }
+  .times .fields { margin-top:10px; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); }
+
+  /* Tổng hợp */
+  .sum td { padding:8px 10px; }
+  .sum td:not(:first-child), .sum th:not(:first-child) { text-align:right; font-variant-numeric:tabular-nums; }
+  .sum tfoot td { font-weight:700; border-top:2px solid var(--line2); }
+
   /* Cần xem lại */
   .badge.warn, .tab.on .badge.warn { background:var(--amber-soft); color:var(--amber); }
   .issues { padding:6px; display:flex; flex-direction:column; }
@@ -207,6 +239,11 @@
     .tabs .btn { font-size:12px; gap:4px; }
   }
 
+  @media (max-width:900px) {
+    .tabs .lbl-long { display:none; }
+    .tabs .lbl-short { display:inline; }
+  }
+
   @media (max-width:820px) {
     .split { grid-template-columns:minmax(0,1fr); }
     .items { min-width:520px; }
@@ -219,6 +256,46 @@
     .member { grid-template-columns:70px minmax(0,1fr) 30px; }
     .member input:nth-of-type(2) { grid-column:1 / -1; grid-row:2; }
     .sched { min-width:760px; }
+  }
+
+  @media (max-width:600px) {
+    /* Đầu trang: một hàng thương hiệu, một hàng nút chỉ còn biểu tượng */
+    .top { padding-top:8px; padding-bottom:6px; gap:6px; }
+    .logo { width:32px; height:32px; }
+    .logo .ic { width:20px; height:20px; }
+    .brand { gap:8px; }
+    .actions { width:100%; flex-wrap:nowrap; gap:4px; }
+    .actions .lbl { display:none; }
+    .actions > .btn { flex:1; justify-content:center; }
+    .actions .menu { margin-left:auto; }
+    .tabs .btn { position:sticky; right:0; box-shadow:-8px 0 8px var(--card); }
+    .lbl-long { display:none; }
+    .lbl-short { display:inline; }
+    .toolbar { gap:6px; }
+    .search { width:100%; }
+    /* Bảng lịch thành từng thẻ, không phải kéo ngang */
+    .sched, .sched tbody, .sched td { display:block; }
+    .sched { min-width:0; }
+    .sched thead { display:none; }
+    .sched tr { display:grid; grid-template-columns:30px minmax(0,1fr) auto; grid-template-areas:"stt date tools" "chips chips chips" "content content content" "qty qty qty"; padding:6px 4px; border-bottom:2px solid var(--line); }
+    .sched td { border:0; padding:3px 4px; }
+    .sched .stt { grid-area:stt; }
+    .sched .c-date { grid-area:date; }
+    .sched .rowtools { grid-area:tools; }
+    .sched .c-chips { grid-area:chips; }
+    .sched .c-content { grid-area:content; }
+    .sched .c-qty { grid-area:qty; }
+    .sched .chips { display:flex; gap:6px; }
+    .sched .chip { margin:0; }
+    .sched input, .sched textarea { border-color:var(--line); }
+    .sched tr:not([data-i]) { display:block; }
+    .sched tr.nt td:first-child { box-shadow:none; }
+    .sched tr.nt { box-shadow:inset 4px 0 0 #f0a020; background:#fffbf1; }
+    /* Dạng thẻ không có chế độ gọn */
+    #schedHint, #density { display:none; }
+    .sched.compact textarea { field-sizing:content; height:auto; white-space:pre-wrap; }
+    .sched.compact .morelines { display:none !important; }
+    .sched.compact .day { display:block; }
   }
 </style>
 </head>
@@ -238,6 +315,8 @@
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4M12 17h.01"/></symbol>
   <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 4v6h6"/><path d="M5 10a7.5 7.5 0 1 1-.5 5"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v1M3 7v11a1 1 0 0 0 1 1h13l4-9H7l-4 9"/></symbol>
   <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/><path d="m14.5 6.5 3 3"/></symbol>
 </svg>
 <header>
@@ -251,22 +330,28 @@
       </div>
     </div>
     <div class="actions" id="actions">
-      <button class="btn" id="loadSample"><svg class="ic" aria-hidden="true"><use href="#i-sparkles"/></svg>Tải dữ liệu mẫu</button>
-      <label class="btn file"><svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg>Nhập Excel<input type="file" id="inXlsx" accept=".xlsx"></label>
-      <label class="btn file"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg>Mở<input type="file" id="inJson" accept=".json"></label>
-      <button class="btn" id="saveJson" title="Lưu dữ liệu đang nhập ra file .json"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg>Lưu</button>
-      <button class="btn ghost danger" id="clearAll"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Xoá dữ liệu</button>
+      <button class="btn" id="loadSample" title="Tải dữ liệu mẫu"><svg class="ic" aria-hidden="true"><use href="#i-sparkles"/></svg><span class="lbl">Tải dữ liệu mẫu</span></button>
+      <label class="btn file" title="Nhập Excel"><svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg><span class="lbl">Nhập Excel</span><input type="file" id="inXlsx" accept=".xlsx" aria-label="Nhập Excel"></label>
+      <label class="btn file" title="Mở bản lưu (.json)"><svg class="ic" aria-hidden="true"><use href="#i-open"/></svg><span class="lbl">Mở bản lưu</span><input type="file" id="inJson" accept=".json" aria-label="Mở bản lưu"></label>
+      <button class="btn" id="saveJson" title="Lưu bản làm việc ra file .json"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg><span class="lbl">Lưu bản làm việc</span></button>
+      <div class="menu">
+        <button class="btn ghost icon" id="moreBtn" title="Thêm thao tác" aria-haspopup="true" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button>
+        <div class="menu-pop" id="moreMenu" hidden>
+          <button class="btn ghost danger" id="clearAll"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Xoá dữ liệu</button>
+        </div>
+      </div>
     </div>
   </div>
   <nav class="wrap tabs" id="tabs">
     <button class="tab" data-tab="tt">Thông tin chung</button>
     <button class="tab on" data-tab="lich">Lịch công việc<span class="badge" id="nLich">0</span></button>
-    <button class="tab" data-tab="bb">Biên bản nghiệm thu<span class="badge" id="nBb">0</span></button>
+    <button class="tab" data-tab="bb">Biên bản<span class="badge" id="nBb">0</span></button>
     <button class="tab" data-tab="nk">Nhật ký<span class="badge" id="nNk">0</span></button>
+    <button class="tab" data-tab="th">Tổng hợp</button>
     <button class="tab" data-tab="soat">Cần xem lại<span class="badge" id="nSoat">0</span></button>
     <button class="tab" data-tab="xuat">Xuất file &amp; mẫu</button>
     <span class="spacer"></span>
-    <button class="btn primary" data-export="all"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Xuất tất cả (.zip)</button>
+    <button class="btn primary" data-export="all" title="Xuất tất cả (.zip)"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg><span class="lbl-long">Xuất tất cả (.zip)</span><span class="lbl-short">Xuất</span></button>
   </nav>
 </header>
 
@@ -283,7 +368,7 @@
       </div>
       <div class="links">
         <button class="btn ghost" id="emptyManual"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>Nhập thủ công</button>
-        <label class="btn ghost file"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg>Mở file đã lưu<input type="file" id="emptyJson" accept=".json"></label>
+        <label class="btn ghost file"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg>Mở bản lưu<input type="file" id="emptyJson" accept=".json"></label>
       </div>
     </div>
     <button class="btn" id="restore" hidden></button>
@@ -310,7 +395,12 @@
         <button data-f="all" class="on">Tất cả</button>
         <button data-f="nt">Ngày nghiệm thu</button>
       </div>
+      <div class="seg" id="density" role="group" aria-label="Cỡ bảng">
+        <button data-compact="0" class="on">Thoáng</button>
+        <button data-compact="1">Gọn</button>
+      </div>
       <span class="spacer"></span>
+      <button class="btn" data-export="excel" title="Xuất lịch đang có ra file Excel"><svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg>Xuất Excel</button>
       <button class="btn" data-add><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>Thêm ngày</button>
     </div>
     <p class="hint" id="schedHint"></p>
@@ -327,6 +417,10 @@
       <span class="spacer"></span>
       <label class="switch"><input type="checkbox" id="convert"> Quy đổi m → 100m, ha → 100ha</label>
     </div>
+    <details class="card times" id="times" hidden>
+      <summary><b>Giờ lấp hố khoan</b> <span id="timesNote"></span></summary>
+      <div class="fields" id="timesRows"></div>
+    </details>
     <div class="split" id="bbSplit">
       <div class="card list" id="recordList"></div>
       <div class="card editor" id="editor"></div>
@@ -342,6 +436,13 @@
     </div>
     <div class="cards" id="diaries"></div>
     <p class="hint" id="nkNone">Chưa có ngày nào đánh dấu “Nhật ký” trong lịch.</p>
+  </section>
+
+  <section id="th" class="page">
+    <div class="toolbar">
+      <p class="hint" style="margin:0">Cộng từ lịch công việc, không gồm các dòng "Nghiệm thu" và chỗ sửa tay trong biên bản. Dùng để đối chiếu với hợp đồng.</p>
+    </div>
+    <div id="summaryBox"></div>
   </section>
 
   <section id="soat" class="page">
@@ -364,6 +465,11 @@
         <h2>Nhật ký để in</h2>
         <p class="grow">Gộp mọi ngày vào một file Word, mỗi ngày bắt đầu ở trang mới.</p>
         <button class="btn big" data-export="merged"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Gộp nhật ký thành 1 file</button>
+      </div>
+      <div class="card">
+        <h2>Lịch ra Excel</h2>
+        <p class="grow">Ghi lịch đang có (gồm chỗ bạn sửa trên web và bảng lấp hố) theo đúng bố cục mà trang đọc được. Chỗ sửa trong biên bản không nằm trong file này.</p>
+        <button class="btn big" data-export="excel"><svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg>Xuất Excel</button>
       </div>
       <div class="card">
         <h2>Tuỳ chọn xuất</h2>
@@ -1355,6 +1461,223 @@ function fillGeoNtXml(doc, rec) {
 }
 
 const GEO_FILL = { LMVL: fillSampleXml, NTTP: fillWorkXml, NTLLK: fillBackfillXml, NT: fillGeoNtXml };
+
+/* Bìa và trang thông tin chung theo "Thông tin chung", tổng hợp khối lượng, xuất lịch ra Excel. */
+'use strict';
+
+/* ---------- Bìa, trang thông tin chung ---------- */
+/* Chỉ thay những trường người dùng đã sửa; không sửa gì thì file giữ nguyên từng byte. */
+const EXTRA_FIELDS = [
+  { key: 'projectName', re: /dự án:\s*(.*?)\.?\s*$/i },
+  { key: 'location', re: /Địa điểm(?: xây dựng)?:\s*(.*?)\.?\s*$/i },
+  { key: 'phase', re: /Bước:\s*(?:Lập\s+)?(.*?)\.?\s*$/i },
+  { key: 'investor', re: /Chủ đầu tư:\s*(.*?)\.?\s*$/i },
+  { key: 'supervisorCompany', re: /Nhà thầu giám sát khảo sát:\s*(.*?)\.?\s*$/i },
+  { key: 'contractDate', re: /Hợp đồng số:?\s+.*?\s+ngày\s+(\d[\d/-]*\d)/i },
+  { key: 'contractNo', re: /Hợp đồng số:?\s+(.*?)\s+ngày\s/i },
+  { key: 'place', re: /^\s*([^,]+?)\s*,\s*THÁNG\s/ },
+];
+const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const wordsRe = s => new RegExp('(' + s.trim().split(/\s+/).map(escapeRe).join('\\s*') + ')', 'i');
+
+/* So danh sách người đã sửa với mẫu: đổi tên (cùng chức vụ hoặc cùng vị trí), đổi chức vụ/danh xưng,
+   còn lại là thêm/bớt người — không tự chèn vào mẫu được. Người ký biên bản không dùng ở đây: chữ ký của
+   trang này là đại diện các đơn vị. */
+function peopleChanges(info, defaults) {
+  const renames = new Map(), updates = [];
+  let unmatched = 0;
+  for (const key of ['supervisors', 'surveyors']) {
+    if (info[key]) {
+      const before = defaults[key] || [], after = info[key];
+      const gone = before.filter(a => !after.some(b => b.name === a.name));
+      const added = after.filter(b => !before.some(a => a.name === b.name));
+      for (const person of [...gone]) {
+        const at = added.findIndex(b => b.role === person.role);
+        const to = at >= 0 ? added[at] : added.length === gone.length ? added[0] : null;
+        if (!to || !to.name.trim()) continue;
+        renames.set(person.name, to.name.trim());
+        added.splice(added.indexOf(to), 1);
+        gone.splice(gone.indexOf(person), 1);
+        if (to.role !== person.role || to.title !== person.title) updates.push(to);
+      }
+      for (const b of after) {
+        const a = before.find(x => x.name === b.name);
+        if (a && (a.role !== b.role || a.title !== b.title)) updates.push(b);
+      }
+      unmatched += gone.length + added.length;
+    }
+  }
+  return { renames, updates, unmatched };
+}
+
+/* Thay nhóm 1 của regex trong các nút chữ; chỗ đang viết hoa toàn bộ thì giá trị mới cũng viết hoa. */
+function replaceKeepingCase(ts, re, value) {
+  const found = re.exec(ts.map(t => t.textContent).join(''));
+  if (!found) return;
+  const old = found[1];
+  const upper = old === old.toLocaleUpperCase('vi') && old !== old.toLocaleLowerCase('vi');
+  let next = upper ? value.toLocaleUpperCase('vi') : value;
+  if (!upper && /^\p{Ll}/u.test(old)) next = next.charAt(0).toLocaleLowerCase('vi') + next.slice(1);
+  replaceAcross(ts, re, next);
+}
+
+function fillExtraXml(doc, info, defaults) {
+  const oneLine = v => String(v).replace(/\s*\n\s*/g, ' ').trim().replace(/\.+$/, '');
+  const all = [...doc.getElementsByTagNameNS(W, 'p')];
+  for (const f of EXTRA_FIELDS) {
+    if (info[f.key] === undefined || !oneLine(info[f.key])) continue;
+    for (const p of all) if (f.re.test(textOf(p))) replaceKeepingCase(tNodes(p), f.re, oneLine(info[f.key]));
+  }
+  // Tên công ty và tên người còn nằm ở khối chữ ký, có thể ngắt qua nhiều đoạn trong một ô: dò theo từng ô.
+  const units = [...doc.getElementsByTagNameNS(W, 'tc'), ...all.filter(p => p.parentNode.localName !== 'tc')];
+  const { renames, updates } = peopleChanges(info, defaults);
+  const swaps = [...renames];
+  for (const key of ['supervisorCompany', 'surveyCompany', 'investor'])
+    if (info[key] !== undefined && defaults[key] && oneLine(info[key])) swaps.push([defaults[key], oneLine(info[key])]);
+  for (const unit of units)
+    for (const [from, to] of swaps) if (from.trim() && from !== to) replaceKeepingCase(tNodes(unit), wordsRe(from), to);
+
+  // Mỗi người một dòng bảng (tên | chức vụ), hoặc cả hai trong cùng một đoạn.
+  const spots = [...doc.getElementsByTagNameNS(W, 'tr')].map(tr => kids(tr, 'tc')).filter(cells => cells.length > 1)
+    .concat(all.filter(p => p.parentNode.localName !== 'tc').map(p => [p, p]));
+  for (const person of updates)
+    for (const [who, role] of spots) {
+      if (!textOf(who).includes(person.name) || !/Chức vụ\s*:/.test(textOf(role))) continue;
+      replaceAcross(tNodes(who), /(Ông|Bà)\s*:/, person.title);
+      replaceAcross(tNodes(role), /Chức vụ\s*:\s*(.*?)\s*$/, person.role.trim());
+    }
+}
+
+/* Trả về nội dung file (Uint8Array): bản gốc nếu không có gì đổi. */
+async function buildExtra(template, info, defaults) {
+  const files = await unzip(template);
+  const doc = parseXml(files.get('word/document.xml'));
+  const before = new XMLSerializer().serializeToString(doc);
+  fillExtraXml(doc, info, defaults);
+  if (new XMLSerializer().serializeToString(doc) === before) return new Uint8Array(template);
+  files.set('word/document.xml', serializeXml(doc));
+  return new Uint8Array(await zip(files).arrayBuffer());
+}
+
+/* ---------- Tổng hợp khối lượng ---------- */
+/* Địa hình: cộng theo công việc và đơn vị. skipped = số khối lượng không đọc được số nên không cộng. */
+function workSummary(schedule, convert) {
+  const map = new Map();
+  const skipped = [];
+  schedule.forEach((row, i) => {
+    for (const it of dayItems(row)) {
+      if (isAccept(it.name) || !it.qty) continue;
+      const n = parseNum(it.qty);
+      if (n === null) { skipped.push(i + 1); continue; }
+      const id = keyOf(it.name) + '|' + it.unit;
+      if (!map.has(id)) map.set(id, { name: cap(baseName(it.name)), unit: it.unit, sum: 0, days: new Set() });
+      map.get(id).sum += n;
+      map.get(id).days.add(i);
+    }
+  });
+  const rows = [...map.values()].map(({ name, unit, sum, days }) => {
+    if (convert && (unit === 'm' || unit === 'ha')) { sum /= 100; unit = '100' + unit; }
+    return { name, unit, qty: fmtNum(sum, unit), days: days.size };
+  });
+  return { rows, skipped };
+}
+
+/* Địa chất: mỗi hố một dòng. */
+function holeSummary(schedule, holes) {
+  const found = new Map();
+  schedule.forEach(row => drilled(row).forEach(h => {
+    const item = found.get(h.key) || { ...h, days: 0 };
+    item.days++;
+    found.set(h.key, item);
+  }));
+  const rows = [...found.values()].map(hole => {
+    const { sum } = holeTotals(schedule, hole.key, schedule.length - 1);
+    const top = holes[hole.key]?.length ? parseNum(holes[hole.key][0].from) : null;
+    return { ...hole, ...sum, depth: top === null ? null : Math.abs(top) };
+  });
+  const total = holeTotals(schedule, null, schedule.length - 1).sum;
+  return { rows, total };
+}
+
+/* ---------- Xuất lịch ra Excel ---------- */
+const xmlText = s => String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/* rows: mảng dòng, mỗi dòng là mảng ô { v, s } (s: kiểu 1 tiêu đề, 2 chữ nhiều dòng, 3 căn giữa). */
+function sheetXml(rows, widths) {
+  const col = i => String.fromCharCode(65 + i);
+  const cell = (c, r, i) => {
+    if (!c) return '';
+    const ref = `${col(i)}${r + 1}`, s = c.s ? ` s="${c.s}"` : '';
+    if (typeof c.v === 'number') return `<c r="${ref}"${s}><v>${c.v}</v></c>`;
+    return `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${xmlText(c.v ?? '')}</t></is></c>`;
+  };
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+    + '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+    + `<cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>`
+    + `<sheetData>${rows.map((cells, r) => `<row r="${r + 1}">${cells.map((c, i) => cell(c, r, i)).join('')}</row>`).join('')}</sheetData>`
+    + '</worksheet>';
+}
+
+function workbookBlob(sheets) {
+  const ns = 'http://schemas.openxmlformats.org';
+  const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+  const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml';
+  const files = new Map();
+  const put = (name, text) => files.set(name, enc.encode(head + text));
+  put('[Content_Types].xml', `<Types xmlns="${ns}/package/2006/content-types">`
+    + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
+    + `<Override PartName="/xl/workbook.xml" ContentType="${type}.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${type}.styles+xml"/>`
+    + sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="${type}.worksheet+xml"/>`).join('') + '</Types>');
+  put('_rels/.rels', `<Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="rId1" Type="${ns}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`);
+  put('xl/workbook.xml', `<workbook xmlns="${ns}/spreadsheetml/2006/main" xmlns:r="${ns}/officeDocument/2006/relationships"><sheets>`
+    + sheets.map((sh, i) => `<sheet name="${xmlText(sh.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('') + '</sheets></workbook>');
+  put('xl/_rels/workbook.xml.rels', `<Relationships xmlns="${ns}/package/2006/relationships">`
+    + sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${ns}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')
+    + `<Relationship Id="rId${sheets.length + 1}" Type="${ns}/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`);
+  const side = n => `<${n} style="thin"><color rgb="FF999999"/></${n}>`;
+  const xf = (font, fill, border, align) => `<xf numFmtId="0" fontId="${font}" fillId="${fill}" borderId="${border}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${align}/></xf>`;
+  put('xl/styles.xml', `<styleSheet xmlns="${ns}/spreadsheetml/2006/main">`
+    + '<fonts count="2"><font><sz val="12"/><name val="Times New Roman"/></font><font><b/><sz val="12"/><name val="Times New Roman"/></font></fonts>'
+    + '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/></patternFill></fill></fills>'
+    + `<borders count="2"><border/><border>${['left', 'right', 'top', 'bottom'].map(side).join('')}</border></borders>`
+    + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+    + '<cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+    + xf(1, 2, 1, 'horizontal="center" vertical="center" wrapText="1"')
+    + xf(0, 0, 1, 'vertical="top" wrapText="1"')
+    + xf(0, 0, 1, 'horizontal="center" vertical="top" wrapText="1"')
+    + '</cellXfs></styleSheet>');
+  sheets.forEach((sh, i) => put(`xl/worksheets/sheet${i + 1}.xml`, sheetXml(sh.rows, sh.widths).replace(head, '')));
+  return zip(files);
+}
+
+/* Lịch (và bảng lấp hố khoan) theo đúng bố cục mà "Nhập Excel" đọc được. Dòng chưa có ngày bị bỏ. */
+function scheduleWorkbook(schedule, holes = {}) {
+  const dated = schedule.filter(r => r.date);
+  const head = v => ({ v, s: 1 }), text = v => ({ v, s: 2 }), mid = v => ({ v, s: 3 });
+  const rows = [
+    // Năm phải nằm ở dòng này: 'Nhập Excel' tìm năm ở dòng tiêu đề hoặc phía trên.
+    [null, null, null, null, null, { v: 'Lịch khảo sát' }, { v: Number(dated[0]?.date.slice(0, 4)) || new Date().getFullYear() }],
+    ['N.THU', 'N.KÝ', 'STT', 'NGÀY', 'THÁNG', 'ĐỐI TƯỢNG KIỂM TRA / THÀNH PHẦN NGHIỆM THU', 'KL THỰC HIỆN'].map(head),
+    ...dated.map((r, i) => [mid(r.nt ? 'x' : ''), mid(r.nk ? 'x' : ''), mid(i + 1), mid(Number(r.date.slice(8))),
+      mid(Number(r.date.slice(5, 7))), text(r.content), text(r.qty)]),
+  ];
+  const sheets = [{ name: 'Sheet1', rows, widths: [8, 8, 6, 8, 9, 90, 28] }];
+  const num = v => parseNum(String(v)) ?? v;
+  for (const [key, layers] of Object.entries(holes)) {
+    sheets.push({
+      name: `Bảng ${key}`.slice(0, 31),
+      widths: [3, 9, 9, 9, 60, 18, 14, 14],
+      rows: [
+        [],
+        [null, ...['Lần thứ', 'Độ sâu (m)', '', 'Địa tầng (lớp)', 'Vật liệu lấp', 'Bề dày lấp (m)', 'Ghi chú'].map(head)],
+        [null, ...['', 'Từ', 'Đến', '', '', '', ''].map(head)],
+        ...layers.map(l => [null, mid(l.no), mid(num(l.from)), mid(num(l.to)), text(l.layer), text(l.material), mid(num(l.thick)), text(l.note)]),
+      ],
+    });
+  }
+  return workbookBlob(sheets);
+}
 </script>
 <script>/* Giao diện. */
 'use strict';
@@ -1363,14 +1686,31 @@ const $ = id => document.getElementById(id);
 const $$ = sel => [...document.querySelectorAll(sel)];
 const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer;
 
+/* Bản trên máy gắn với một dự án (build.py ghi ASSETS.project): phiên tự lưu của mỗi dự án để riêng. */
+const PROJECT = ASSETS.project || '';
+const storeKey = base => PROJECT ? `${base}|${PROJECT}` : base;
+
 /* Hai loại hồ sơ, mỗi loại có mẫu, dữ liệu mẫu và phiên tự lưu riêng. file: đuôi tên file tải xuống. */
 const MODES = {
-  dh: { key: 'hoso-khaosat-v1', label: 'địa hình', file: '', sample: ASSETS.sample,
+  dh: { key: storeKey('hoso-khaosat-v1'), label: 'địa hình', file: '', sample: ASSETS.sample,
         builtin: { nk: b64(ASSETS.nk), bb: b64(ASSETS.bb) } },
-  dc: { key: 'hoso-khaosat-dc-v1', label: 'địa chất', file: '-dia-chat', sample: ASSETS.dcSample,
+  dc: { key: storeKey('hoso-khaosat-dc-v1'), label: 'địa chất', file: '-dia-chat', sample: ASSETS.dcSample,
         builtin: { nk: b64(ASSETS.dcNk), bb: b64(ASSETS.dcBb) } },
 };
+/* Phiên lưu từ trước khi tách theo dự án: chuyển một lần cho dự án đang mở, không chuyển cho dự án sau. */
+if (PROJECT) try {
+  if (!localStorage.getItem('hoso-khaosat-moved')) {
+    for (const base of ['hoso-khaosat-v1', 'hoso-khaosat-dc-v1']) {
+      const old = localStorage.getItem(base);
+      if (old && !localStorage.getItem(storeKey(base))) localStorage.setItem(storeKey(base), old);
+    }
+    localStorage.setItem('hoso-khaosat-moved', PROJECT);
+  }
+} catch { /* không đọc được bộ nhớ trình duyệt */ }
 const MODE_KEY = 'hoso-khaosat-mode';
+const COMPACT_KEY = 'hoso-khaosat-compact';
+let compact = false;                 // bảng lịch dạng gọn
+try { compact = localStorage.getItem(COMPACT_KEY) === '1'; } catch { /* mặc định thoáng */ }
 let mode = 'dh';
 try { if (localStorage.getItem(MODE_KEY) === 'dc') mode = 'dc'; } catch { /* mặc định địa hình */ }
 const geo = () => mode === 'dc';
@@ -1429,7 +1769,7 @@ function persist() {
       localStorage.setItem(MODES[mode].key, JSON.stringify(state));
       previous = null;
     }
-  } catch { toast('Trình duyệt không cho tự lưu — hãy bấm "Lưu".', { error: true }); }
+  } catch { toast('Trình duyệt không cho tự lưu — hãy bấm "Lưu bản làm việc".', { error: true }); }
 }
 /* Người dùng sửa dữ liệu (khác với việc chỉ nạp vào). */
 function changed() { state.dirty = true; persist(); updateCounts(); }
@@ -1538,9 +1878,10 @@ async function buildAll() {
   const refs = recordRefs();
   const names = fileNames(refs.map(ref => { const rec = record(ref); return [rec.number, rec.date, prefixOf(ref)]; }));
   for (const [i, ref] of refs.entries()) out.set(folderOf(ref) + '/' + names[i], await bytes(await makeRecord(ref)));
-  if (geo() && out.size) {               // bìa và trang thông tin chung của sổ nhật ký: giữ nguyên như mẫu
-    out.set('Bìa nhật ký.docx', new Uint8Array(b64(ASSETS.dcBia)));
-    out.set('Thông tin chung.docx', new Uint8Array(b64(ASSETS.dcTtc)));
+  if (geo() && out.size) {               // bìa và trang thông tin chung của sổ nhật ký, theo "Thông tin chung"
+    const base = await readDefaults(templates);
+    for (const [name, key] of [['Bìa nhật ký.docx', 'dcBia'], ['Thông tin chung.docx', 'dcTtc']])
+      out.set(name, await buildExtra(b64(ASSETS[key]), state.info, base));
   }
   return out;
 }
@@ -1616,6 +1957,9 @@ function issues() {
     if (ref.type === 'NTLLK' && !String(rec.time ?? '').trim()) texts.push('Chưa nhập giờ lấp hố (file sẽ in dấu chấm).');
     texts.forEach(text => out.push({ where, text, key: ref.key }));
   }
+  const { unmatched } = geo() ? peopleChanges(state.info, defaults) : { unmatched: 0 };
+  if (unmatched) out.push({ where: 'Thông tin chung', tab: 'tt',
+    text: `${unmatched} người thêm hoặc bớt chưa đưa được vào file "Thông tin chung.docx" (biên bản vẫn đúng); sửa tay file đó.` });
   return out;
 }
 
@@ -1628,6 +1972,7 @@ function showRow(i) {
 }
 
 function openIssue(issue) {
+  if (issue.tab) return go(issue.tab);
   if (!issue.key) return showRow(issue.row);
   selected = issue.key;
   go('bb');
@@ -1642,7 +1987,24 @@ function renderIssues() {
     icon('alert'), el('span', {}, el('b', { textContent: issue.where }), el('span', { textContent: issue.text })))));
 }
 
+async function exportExcel() {
+  try {
+    const dated = state.schedule.filter(r => r.date);
+    if (!dated.length) throw new Error('Chưa có dòng nào có ngày');
+    const blob = scheduleWorkbook(state.schedule, geo() ? state.holes : {});
+    // Đọc lại chính file vừa tạo: nếu nhập lại mà ngày khác đi thì phải báo.
+    const back = scheduleFromSheet(await readXlsx(await blob.arrayBuffer()));
+    const wrong = dated.filter((r, i) => back[i]?.date !== r.date).length;
+    download(blob, `lich-khao-sat${MODES[mode].file}.xlsx`);
+    const notes = [`Đã xuất ${dated.length} dòng ra Excel. Chỗ sửa trong biên bản không ghi vào file này.`];
+    if (dated.length < state.schedule.length) notes.push(`${state.schedule.length - dated.length} dòng chưa có ngày không được ghi.`);
+    if (wrong) notes.push(`${wrong} dòng sẽ bị hiểu khác ngày khi nhập lại (lịch xếp lộn qua năm).`);
+    toast(notes.join(' '), { ms: 10000, error: !!wrong });
+  } catch (err) { console.error(err); toast('Không xuất được Excel: ' + err.message, { error: true }); }
+}
+
 const exporters = {
+  excel: exportExcel,
   all: () => run(async () => {
     const files = await buildAll();
     if (!files.size) throw new Error('Chưa có ngày nào đánh dấu Nhật ký hoặc Nghiệm thu');
@@ -1667,12 +2029,12 @@ function updateCounts() {
   $('goSoat').hidden = !left;
   $('goSoat').replaceChildren(icon('alert'), `${left} mục cần xem lại`);
   $('allInfo').textContent = geo()
-    ? `${nk} nhật ký và ${bb} biên bản, chia thư mục theo loại; kèm bìa và trang thông tin chung của sổ nhật ký (giữ nguyên như mẫu).`
+    ? `${nk} nhật ký và ${bb} biên bản, chia thư mục theo loại; kèm bìa và trang thông tin chung của sổ nhật ký (đổi theo tab Thông tin chung).`
     : `${nk} nhật ký và ${bb} biên bản nghiệm thu, chia sẵn thành hai thư mục.`;
   const dates = state.schedule.map(r => r.date).filter(Boolean).sort();
-  $('summary').textContent = dates.length
+  $('summary').textContent = (PROJECT ? PROJECT + ' · ' : '') + (dates.length
     ? `${state.schedule.length} ngày công việc · ${dmy(dates[0])} → ${dmy(dates[dates.length - 1])}`
-    : `Khảo sát ${MODES[mode].label} · nhật ký và biên bản từ lịch công việc`;
+    : `Khảo sát ${MODES[mode].label} · nhật ký và biên bản từ lịch công việc`);
 }
 
 function show() {
@@ -1681,11 +2043,17 @@ function show() {
   $('tabs').hidden = !has;
   $('actions').hidden = !has;              // màn hình trống đã có sẵn các nút này
   $$('section.page').forEach(s => { s.hidden = !has || s.id !== tab; });
-  $$('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === tab));
+  $$('.tab').forEach(t => {
+    t.classList.toggle('on', t.dataset.tab === tab);
+    if (t.dataset.tab === tab) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
+  });
   $('noHl').checked = state.noHighlight;
   $('convert').checked = state.convert;
   $('convert').closest('label').hidden = geo();
-  $$('#mode button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+  $$('#mode button').forEach(b => {
+    b.classList.toggle('on', b.dataset.mode === mode);
+    b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+  });
   $('schedHint').textContent = geo()
     ? 'Mỗi công việc một dòng, bắt đầu bằng “-”. Khối lượng ghi mỗi chỉ tiêu một dòng: Số mét khoan: 30m · Số mẫu đất: 15 mẫu · Thí nghiệm VST: 7 lần · Thí nghiệm SPT: 8 lần.'
     : 'Mỗi công việc một dòng, bắt đầu bằng “-”. Khối lượng ghi kèm đơn vị, cùng thứ tự với công việc (ví dụ 30 điểm, 7,5 km).';
@@ -1701,6 +2069,7 @@ function show() {
   if (tab === 'lich') renderSchedule();
   if (tab === 'bb') renderRecords();
   if (tab === 'nk') renderDiaries();
+  if (tab === 'th') renderSummary();
   if (tab === 'soat') renderIssues();
 }
 
@@ -1736,7 +2105,13 @@ function setMode(next) {
 function resetFilter() {
   filter = 'all';
   $('search').value = '';
-  $$('#filter button').forEach(b => b.classList.toggle('on', b.dataset.f === 'all'));
+  markFilter();
+}
+function markFilter() {
+  $$('#filter button').forEach(b => {
+    b.classList.toggle('on', b.dataset.f === filter);
+    b.setAttribute('aria-pressed', String(b.dataset.f === filter));
+  });
 }
 
 /* ---------- Thông tin chung ---------- */
@@ -1757,6 +2132,7 @@ async function loadDefaults() {
   catch (err) { console.error(err); toast('Không đọc được thông tin trong mẫu: ' + err.message, { error: true }); }
   if (at !== mode) return;           // đã chuyển loại hồ sơ trong lúc đọc
   defaults = found;
+  if (state.schedule.length) updateCounts();
   if (state.schedule.length && tab === 'tt') renderInfo();
 }
 
@@ -1860,6 +2236,13 @@ function renderSchedule() {
 
   const painters = [];
   const repaintChips = () => painters.forEach(paint => paint());
+  $('rows').closest('table').classList.toggle('compact', compact);
+  $('schedHint').hidden = compact;
+  $$('#density button').forEach(b => {
+    const on = (b.dataset.compact === '1') === compact;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
   $('rows').replaceChildren(...rows.map(([row, i]) => {
     const tr = el('tr', { className: row.nt ? 'nt' : '' });
     tr.dataset.i = i;
@@ -1873,7 +2256,7 @@ function renderSchedule() {
             if (n > 1) no = ' ×' + n;
           } else no = ' ' + docNo(state.schedule, i, key);
         }
-        b.replaceChildren(icon(row[key] ? 'check' : 'plus'), label + no);
+        b.replaceChildren(icon(row[key] ? 'check' : 'plus'), (compact ? key.toUpperCase() : label) + no);
         b.setAttribute('aria-pressed', String(!!row[key]));
       };
       b.onclick = () => { row[key] = !row[key]; repaintChips(); tr.className = row.nt ? 'nt' : ''; changed(); };
@@ -1911,13 +2294,25 @@ function renderSchedule() {
       };
       return node;
     };
-    const area = key => field(key, el('textarea', { rows: Math.max(1, row[key].split('\n').length) }));
+    const area = (key, placeholder) => field(key, el('textarea', { rows: Math.max(1, row[key].split('\n').length), placeholder }));
+    // Dạng gọn chỉ thấy dòng đầu: ghi rõ còn bao nhiêu dòng bị ẩn.
+    const hidden = key => {
+      const box = el('div', { className: 'morelines' });
+      const paint = () => {
+        const n = row[key].split('\n').filter(s => s.trim()).length - 1;
+        box.hidden = n < 1;
+        box.textContent = `+${n} dòng`;
+      };
+      painters.push(paint);
+      paint();
+      return box;
+    };
     tr.append(
       el('td', { className: 'stt', textContent: i + 1 }),
-      el('td', {}, field('date', el('input', { type: 'date' })), day, warn(dateWarning)),
-      el('td', {}, chip('nk', 'Nhật ký'), chip('nt', 'Nghiệm thu')),
-      el('td', {}, area('content')),
-      el('td', {}, area('qty'), warn(qtyWarning)),
+      el('td', { className: 'c-date' }, field('date', el('input', { type: 'date', title: weekday(row.date) })), day, warn(dateWarning)),
+      el('td', { className: 'c-chips' }, el('div', { className: 'chips' }, chip('nk', 'Nhật ký'), chip('nt', 'Nghiệm thu'))),
+      el('td', { className: 'c-content' }, area('content', 'Nội dung công việc'), hidden('content')),
+      el('td', { className: 'c-qty' }, area('qty', 'Khối lượng'), hidden('qty'), warn(qtyWarning)),
       el('td', { className: 'rowtools' },
         el('button', { className: 'btn ghost icon', title: 'Chèn ngày bên dưới', onclick: () => insertRow(i + 1) }, icon('plus')),
         el('button', { className: 'btn ghost danger icon', title: 'Xoá dòng này', onclick: () => removeRow(i) }, icon('close'))));
@@ -1986,6 +2381,31 @@ function renderRecords() {
   }));
   const current = refs.find(ref => ref.key === selected);
   renderEditor(current, () => paintItem(current));
+  renderTimes(refs, paintItem);
+}
+
+/* Giờ lấp của mọi hố khoan trên một bảng, khỏi mở từng biên bản. */
+function renderTimes(refs, repaint) {
+  const list = geo() ? refs.filter(r => r.type === 'NTLLK') : [];
+  $('times').hidden = !list.length;
+  if (!list.length) return;
+  const count = () => {
+    const left = list.filter(r => !String(record(r).time ?? '').trim()).length;
+    $('timesNote').textContent = left ? `còn ${left}/${list.length} hố chưa nhập` : `đã nhập đủ ${list.length} hố`;
+  };
+  $('timesRows').replaceChildren(...list.map(ref => {
+    const input = el('input', { type: 'text', value: record(ref).time ?? '', placeholder: 'vd: 16 giờ 50 phút' });
+    input.setAttribute('aria-label', `Giờ lấp hố ${ref.hole.label}`);
+    input.oninput = () => {
+      state.edits[ref.key] = { ...structuredClone(record(ref)), time: input.value };
+      changed();
+      repaint(ref);
+      count();
+      if (ref.key === selected) renderEditor(ref, () => repaint(ref));
+    };
+    return el('label', {}, `${ref.number}/NTLLK · ${ref.hole.label} · ${dmy(state.schedule[ref.i].date)}`, input);
+  }));
+  count();
 }
 
 function renderEditor(ref, repaint) {
@@ -2004,7 +2424,13 @@ function renderEditor(ref, repaint) {
       redraw();
     } } });
   } }, icon('reset'), 'Đề xuất lại từ lịch');
-  const touch = () => { state.edits[key] = rec; reset.disabled = false; changed(); repaint(); };
+  const touch = () => {
+    state.edits[key] = rec;
+    reset.disabled = false;
+    changed();
+    repaint();
+    if (ref.type === 'NTLLK') renderTimes(recordRefs(), () => repaint());
+  };
 
   const input = (obj, prop, type = 'text', label = '') => {
     const node = el('input', { type, value: obj[prop], oninput: e => { obj[prop] = e.target.value; touch(); } });
@@ -2086,6 +2512,34 @@ function renderEditor(ref, repaint) {
     ...body);
 }
 
+/* ---------- Tổng hợp khối lượng ---------- */
+function renderSummary() {
+  const cells = (tag, values) => el('tr', {}, ...values.map(v => el(tag, { textContent: v })));
+  const table = (head, rows, foot) => el('div', { className: 'card scroll' }, el('table', { className: 'sum' },
+    el('thead', {}, cells('th', head)),
+    el('tbody', {}, ...rows.map(r => cells('td', r))),
+    ...(foot ? [el('tfoot', {}, cells('td', foot))] : [])));
+  const note = text => el('div', { className: 'notice' }, icon('alert'), el('span', { textContent: text }));
+  const num = n => String(n).replace('.', ',');
+  const empty = el('p', { className: 'hint', textContent: 'Chưa có khối lượng nào để cộng.' });
+  let content;
+  if (geo()) {
+    const { rows, total } = holeSummary(state.schedule, state.holes || {});
+    content = rows.length ? [table(['Hố khoan', 'Số ngày khoan', 'Mét khoan', 'Mẫu đất', 'SPT', 'VST', 'Độ sâu bảng lấp (m)'],
+      rows.map(h => [cap(h.label), h.days, num(h.meters), h.samples, h.spt, h.vst, h.depth === null ? '—' : num(h.depth)]),
+      ['Tổng', '', num(total.meters), total.samples, total.spt, total.vst, ''])] : [empty];
+    const assigned = rows.reduce((sum, h) => sum + h.meters + h.samples + h.spt + h.vst, 0);
+    if (rows.length && Math.abs(assigned - (total.meters + total.samples + total.spt + total.vst)) > 0.001)
+      content.push(note('Dòng "Tổng" gồm cả khối lượng chưa gán được cho hố nào; xem tab Cần xem lại.'));
+  } else {
+    const { rows, skipped } = workSummary(state.schedule, state.convert);
+    content = rows.length ? [table(['Nội dung công việc', 'Đơn vị', 'Khối lượng', 'Số ngày'],
+      rows.map(r => [r.name, r.unit, r.qty, r.days]))] : [empty];
+    if (skipped.length) content.push(note(`Chưa cộng khối lượng không đọc được thành số ở dòng ${[...new Set(skipped)].join(', ')} của lịch.`));
+  }
+  $('summaryBox').replaceChildren(...content);
+}
+
 /* ---------- Nhật ký ---------- */
 function renderDiaries() {
   const rows = diaryRows();
@@ -2119,7 +2573,7 @@ function confirmReplace(keepsRecords = false) {
 
 function load(data) {
   // Tuỳ chọn tô vàng không lấy theo dữ liệu đã lưu: mỗi lần mở trang đều mặc định bỏ.
-  const { mode: _, ...rest } = withIds(data);
+  const { mode: _, project: __, ...rest } = withIds(data);
   state = { ...blank(), ...rest, noHighlight: state.noHighlight };
   selected = null;
   tab = 'lich';
@@ -2199,6 +2653,8 @@ async function openFile(file) {
       const data = JSON.parse(await file.text());
       const problem = dataError(data);
       if (problem) throw new Error(problem);
+      if (PROJECT && data.project && data.project !== PROJECT
+        && !confirm(`File này lưu từ dự án "${data.project}", còn trang đang mở dự án "${PROJECT}". Vẫn mở?`)) return;
       setMode(data.mode === 'dc' ? 'dc' : 'dh');     // file lưu trước đây không ghi loại: là địa hình
       if (confirmReplace()) { load({ ...data, dirty: true }); toast('Đã mở dữ liệu.'); }
     } else throw new Error('Chỉ nhận file .xlsx hoặc .json');
@@ -2207,7 +2663,7 @@ async function openFile(file) {
 
 /* Bản trên máy nhúng lịch thật của dự án: nạp lại như nhập chính file Excel đó. */
 async function loadSample() {
-  const real = !!ASSETS.project;
+  const real = !!PROJECT;
   if (!confirmReplace(real)) return;
   try { await loadSchedule(b64(MODES[mode].sample), real ? 'mở lịch dự án,' : 'tải dữ liệu mẫu,', real ? keptInfo() : {}, real); }
   catch (err) { console.error(err); toast((real ? 'Không mở được lịch dự án: ' : 'Không tải được dữ liệu mẫu: ') + err.message, { error: true }); }
@@ -2258,6 +2714,19 @@ $$('[data-reset]').forEach(b => { b.onclick = () => {
 }; });
 
 $('goSoat').onclick = () => go('soat');
+const showMenu = open => {
+  $('moreMenu').hidden = !open;
+  $('moreBtn').setAttribute('aria-expanded', String(open));
+};
+$('moreBtn').onclick = e => { e.stopPropagation(); showMenu($('moreMenu').hidden); };
+document.addEventListener('click', () => showMenu(false));
+document.addEventListener('keydown', e => { if (e.key === 'Escape') showMenu(false); });
+$$('#density button').forEach(b => { b.onclick = () => {
+  compact = b.dataset.compact === '1';
+  try { localStorage.setItem(COMPACT_KEY, compact ? '1' : '0'); } catch { /* bỏ qua */ }
+  renderSchedule();
+  syncOffsets();
+}; });
 $('loadSample').onclick = loadSample;
 $('emptySample').onclick = loadSample;
 $('emptyManual').onclick = () => {
@@ -2268,10 +2737,10 @@ $('emptyManual').onclick = () => {
 };
 $('restore').onclick = () => { load(previous); toast('Đã mở lại phiên trước.'); };
 $('saveJson').onclick = () => {
-  download(new Blob([JSON.stringify({ mode, ...state }, null, 1)], { type: 'application/json' }), `du-lieu-khao-sat${MODES[mode].file}.json`);
+  download(new Blob([JSON.stringify({ mode, project: PROJECT, ...state }, null, 1)], { type: 'application/json' }), `du-lieu-khao-sat${MODES[mode].file}.json`);
 };
 $('clearAll').onclick = () => {
-  if (!confirm('Xoá toàn bộ dữ liệu đang nhập? Bấm "Lưu" trước nếu muốn giữ lại.')) return;
+  if (!confirm('Xoá toàn bộ dữ liệu đang nhập? Bấm "Lưu bản làm việc" trước nếu muốn giữ lại.')) return;
   state = { ...blank(), noHighlight: state.noHighlight };
   previous = null;
   try { localStorage.removeItem(MODES[mode].key); } catch { /* bỏ qua */ }
@@ -2292,7 +2761,7 @@ $$('[data-export]').forEach(b => { b.onclick = () => exporters[b.dataset.export]
 $$('[data-add]').forEach(b => { b.onclick = () => insertRow(state.schedule.length); });
 $$('#filter button').forEach(b => { b.onclick = () => {
   filter = b.dataset.f;
-  $$('#filter button').forEach(x => x.classList.toggle('on', x === b));
+  markFilter();
   renderSchedule();
   window.scrollTo(0, 0);
 }; });
@@ -2312,8 +2781,11 @@ document.addEventListener('drop', e => {
   if (file) openFile(file);
 });
 
-if (ASSETS.project)
-  for (const id of ['loadSample', 'emptySample']) $(id).replaceChildren(icon('folder'), 'Mở lịch dự án');
+if (PROJECT)
+  for (const id of ['loadSample', 'emptySample']) {
+    $(id).replaceChildren(icon('folder'), el('span', { className: 'lbl', textContent: 'Mở lịch dự án' }));
+    $(id).title = 'Mở lịch dự án';
+  }
 
 /* Mở lên luôn trống; phiên tự lưu chỉ được mời mở lại. */
 previous = savedSession();

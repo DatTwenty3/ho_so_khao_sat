@@ -8,9 +8,9 @@
   :root {
     color-scheme: light;
     --head:0px; --bar:0px;
-    --bg:#f3f5f9; --card:#fff; --line:#e2e6ee; --line2:#cdd3df; --ink:#172033; --mute:#667391;
+    --bg:#f3f5f9; --card:#fff; --line:#e2e6ee; --line2:#cdd3df; --ink:#172033; --mute:#56627f;
     --acc:#2457d6; --acc-d:#1b45b0; --acc-soft:#e9effd;
-    --amber:#b86e00; --amber-soft:#fff4dd; --green:#12805c; --green-soft:#e2f5ec; --red:#c0392b; --red-soft:#fdecea;
+    --amber:#8a5200; --amber-soft:#fff4dd; --green:#0e6b4d; --green-soft:#e2f5ec; --red:#c0392b; --red-soft:#fdecea;
     --radius:12px; --shadow:0 1px 2px rgba(20,30,60,.06), 0 4px 16px rgba(20,30,60,.05);
   }
   * { box-sizing:border-box; }
@@ -109,7 +109,7 @@
   .rowwarn { display:flex; gap:4px; align-items:flex-start; font-size:12px; line-height:1.35; color:var(--amber); padding:2px 0 0 10px; }
   .rowwarn .ic { width:13px; height:13px; margin-top:1px; }
   .diary .notice { margin:0 0 10px; }
-  .chip { display:flex; align-items:center; justify-content:center; gap:4px; width:100%; font:inherit; font-size:12px; font-weight:600; white-space:nowrap; border-radius:20px; padding:2px 10px; margin-bottom:5px; cursor:pointer; border:1px dashed var(--line2); background:transparent; color:#98a2b8; }
+  .chip { display:flex; align-items:center; justify-content:center; gap:4px; width:100%; font:inherit; font-size:12px; font-weight:600; white-space:nowrap; border-radius:20px; padding:2px 10px; margin-bottom:5px; cursor:pointer; border:1px dashed var(--line2); background:transparent; color:#56627f; }
   .chip .ic { width:13px; height:13px; stroke-width:2.6; }
   .chip.nk[aria-pressed=true] { border:1px solid transparent; background:var(--green-soft); color:var(--green); }
   .chip.nt[aria-pressed=true] { border:1px solid transparent; background:var(--amber-soft); color:var(--amber); }
@@ -165,6 +165,38 @@
   .members.edited-list { border-left:3px solid var(--acc); padding-left:8px; }
   .cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; }
 
+  /* Menu phụ ở đầu trang */
+  .menu { position:relative; }
+  .menu-pop { position:absolute; right:0; top:calc(100% + 4px); z-index:30; background:var(--card); border:1px solid var(--line2); border-radius:10px; box-shadow:var(--shadow); padding:4px; }
+  .lbl-short { display:none; }
+
+  /* Bảng lịch dạng gọn */
+  .chips .chip:last-child { margin-bottom:0; }
+  .morelines { display:none; }
+  .sched.compact td { padding:2px 6px; vertical-align:top; }
+  .sched.compact .day { display:none; }
+  .sched.compact .stt { padding-top:8px; }
+  .sched.compact .chips { display:flex; gap:4px; padding-top:3px; }
+  .sched.compact .chip { margin:0; padding:1px 6px; }
+  .sched.compact input[type=date] { padding:3px 6px; }
+  .sched.compact textarea { field-sizing:fixed; height:30px; min-height:30px; padding:3px 6px; resize:none; overflow:hidden; white-space:pre; }
+  .sched.compact textarea:focus { field-sizing:content; height:auto; overflow:auto; white-space:pre-wrap; }
+  .sched.compact .morelines:not([hidden]) { display:block; font-size:11px; color:var(--mute); padding-left:7px; line-height:1.2; }
+  .sched.compact td:focus-within .morelines { display:none; }
+  .sched.compact .rowtools { padding-top:2px; }
+  @media (min-width:901px) { .sched.compact th:nth-child(5) { width:180px !important; } }
+
+  /* Giờ lấp hố */
+  .times { padding:10px 14px; margin-bottom:12px; }
+  .times summary { cursor:pointer; }
+  .times summary span { color:var(--mute); margin-left:8px; font-size:13px; }
+  .times .fields { margin-top:10px; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); }
+
+  /* Tổng hợp */
+  .sum td { padding:8px 10px; }
+  .sum td:not(:first-child), .sum th:not(:first-child) { text-align:right; font-variant-numeric:tabular-nums; }
+  .sum tfoot td { font-weight:700; border-top:2px solid var(--line2); }
+
   /* Cần xem lại */
   .badge.warn, .tab.on .badge.warn { background:var(--amber-soft); color:var(--amber); }
   .issues { padding:6px; display:flex; flex-direction:column; }
@@ -207,6 +239,11 @@
     .tabs .btn { font-size:12px; gap:4px; }
   }
 
+  @media (max-width:900px) {
+    .tabs .lbl-long { display:none; }
+    .tabs .lbl-short { display:inline; }
+  }
+
   @media (max-width:820px) {
     .split { grid-template-columns:minmax(0,1fr); }
     .items { min-width:520px; }
@@ -219,6 +256,46 @@
     .member { grid-template-columns:70px minmax(0,1fr) 30px; }
     .member input:nth-of-type(2) { grid-column:1 / -1; grid-row:2; }
     .sched { min-width:760px; }
+  }
+
+  @media (max-width:600px) {
+    /* Đầu trang: một hàng thương hiệu, một hàng nút chỉ còn biểu tượng */
+    .top { padding-top:8px; padding-bottom:6px; gap:6px; }
+    .logo { width:32px; height:32px; }
+    .logo .ic { width:20px; height:20px; }
+    .brand { gap:8px; }
+    .actions { width:100%; flex-wrap:nowrap; gap:4px; }
+    .actions .lbl { display:none; }
+    .actions > .btn { flex:1; justify-content:center; }
+    .actions .menu { margin-left:auto; }
+    .tabs .btn { position:sticky; right:0; box-shadow:-8px 0 8px var(--card); }
+    .lbl-long { display:none; }
+    .lbl-short { display:inline; }
+    .toolbar { gap:6px; }
+    .search { width:100%; }
+    /* Bảng lịch thành từng thẻ, không phải kéo ngang */
+    .sched, .sched tbody, .sched td { display:block; }
+    .sched { min-width:0; }
+    .sched thead { display:none; }
+    .sched tr { display:grid; grid-template-columns:30px minmax(0,1fr) auto; grid-template-areas:"stt date tools" "chips chips chips" "content content content" "qty qty qty"; padding:6px 4px; border-bottom:2px solid var(--line); }
+    .sched td { border:0; padding:3px 4px; }
+    .sched .stt { grid-area:stt; }
+    .sched .c-date { grid-area:date; }
+    .sched .rowtools { grid-area:tools; }
+    .sched .c-chips { grid-area:chips; }
+    .sched .c-content { grid-area:content; }
+    .sched .c-qty { grid-area:qty; }
+    .sched .chips { display:flex; gap:6px; }
+    .sched .chip { margin:0; }
+    .sched input, .sched textarea { border-color:var(--line); }
+    .sched tr:not([data-i]) { display:block; }
+    .sched tr.nt td:first-child { box-shadow:none; }
+    .sched tr.nt { box-shadow:inset 4px 0 0 #f0a020; background:#fffbf1; }
+    /* Dạng thẻ không có chế độ gọn */
+    #schedHint, #density { display:none; }
+    .sched.compact textarea { field-sizing:content; height:auto; white-space:pre-wrap; }
+    .sched.compact .morelines { display:none !important; }
+    .sched.compact .day { display:block; }
   }
 </style>
 </head>
@@ -238,6 +315,8 @@
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4M12 17h.01"/></symbol>
   <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 4v6h6"/><path d="M5 10a7.5 7.5 0 1 1-.5 5"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v1M3 7v11a1 1 0 0 0 1 1h13l4-9H7l-4 9"/></symbol>
   <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/><path d="m14.5 6.5 3 3"/></symbol>
 </svg>
 <header>
@@ -251,22 +330,28 @@
       </div>
     </div>
     <div class="actions" id="actions">
-      <button class="btn" id="loadSample"><svg class="ic" aria-hidden="true"><use href="#i-sparkles"/></svg>Tải dữ liệu mẫu</button>
-      <label class="btn file"><svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg>Nhập Excel<input type="file" id="inXlsx" accept=".xlsx"></label>
-      <label class="btn file"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg>Mở<input type="file" id="inJson" accept=".json"></label>
-      <button class="btn" id="saveJson" title="Lưu dữ liệu đang nhập ra file .json"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg>Lưu</button>
-      <button class="btn ghost danger" id="clearAll"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Xoá dữ liệu</button>
+      <button class="btn" id="loadSample" title="Tải dữ liệu mẫu"><svg class="ic" aria-hidden="true"><use href="#i-sparkles"/></svg><span class="lbl">Tải dữ liệu mẫu</span></button>
+      <label class="btn file" title="Nhập Excel"><svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg><span class="lbl">Nhập Excel</span><input type="file" id="inXlsx" accept=".xlsx" aria-label="Nhập Excel"></label>
+      <label class="btn file" title="Mở bản lưu (.json)"><svg class="ic" aria-hidden="true"><use href="#i-open"/></svg><span class="lbl">Mở bản lưu</span><input type="file" id="inJson" accept=".json" aria-label="Mở bản lưu"></label>
+      <button class="btn" id="saveJson" title="Lưu bản làm việc ra file .json"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg><span class="lbl">Lưu bản làm việc</span></button>
+      <div class="menu">
+        <button class="btn ghost icon" id="moreBtn" title="Thêm thao tác" aria-haspopup="true" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button>
+        <div class="menu-pop" id="moreMenu" hidden>
+          <button class="btn ghost danger" id="clearAll"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Xoá dữ liệu</button>
+        </div>
+      </div>
     </div>
   </div>
   <nav class="wrap tabs" id="tabs">
     <button class="tab" data-tab="tt">Thông tin chung</button>
     <button class="tab on" data-tab="lich">Lịch công việc<span class="badge" id="nLich">0</span></button>
-    <button class="tab" data-tab="bb">Biên bản nghiệm thu<span class="badge" id="nBb">0</span></button>
+    <button class="tab" data-tab="bb">Biên bản<span class="badge" id="nBb">0</span></button>
     <button class="tab" data-tab="nk">Nhật ký<span class="badge" id="nNk">0</span></button>
+    <button class="tab" data-tab="th">Tổng hợp</button>
     <button class="tab" data-tab="soat">Cần xem lại<span class="badge" id="nSoat">0</span></button>
     <button class="tab" data-tab="xuat">Xuất file &amp; mẫu</button>
     <span class="spacer"></span>
-    <button class="btn primary" data-export="all"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Xuất tất cả (.zip)</button>
+    <button class="btn primary" data-export="all" title="Xuất tất cả (.zip)"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg><span class="lbl-long">Xuất tất cả (.zip)</span><span class="lbl-short">Xuất</span></button>
   </nav>
 </header>
 
@@ -283,7 +368,7 @@
       </div>
       <div class="links">
         <button class="btn ghost" id="emptyManual"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>Nhập thủ công</button>
-        <label class="btn ghost file"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg>Mở file đã lưu<input type="file" id="emptyJson" accept=".json"></label>
+        <label class="btn ghost file"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg>Mở bản lưu<input type="file" id="emptyJson" accept=".json"></label>
       </div>
     </div>
     <button class="btn" id="restore" hidden></button>
@@ -310,7 +395,12 @@
         <button data-f="all" class="on">Tất cả</button>
         <button data-f="nt">Ngày nghiệm thu</button>
       </div>
+      <div class="seg" id="density" role="group" aria-label="Cỡ bảng">
+        <button data-compact="0" class="on">Thoáng</button>
+        <button data-compact="1">Gọn</button>
+      </div>
       <span class="spacer"></span>
+      <button class="btn" data-export="excel" title="Xuất lịch đang có ra file Excel"><svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg>Xuất Excel</button>
       <button class="btn" data-add><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>Thêm ngày</button>
     </div>
     <p class="hint" id="schedHint"></p>
@@ -327,6 +417,10 @@
       <span class="spacer"></span>
       <label class="switch"><input type="checkbox" id="convert"> Quy đổi m → 100m, ha → 100ha</label>
     </div>
+    <details class="card times" id="times" hidden>
+      <summary><b>Giờ lấp hố khoan</b> <span id="timesNote"></span></summary>
+      <div class="fields" id="timesRows"></div>
+    </details>
     <div class="split" id="bbSplit">
       <div class="card list" id="recordList"></div>
       <div class="card editor" id="editor"></div>
@@ -342,6 +436,13 @@
     </div>
     <div class="cards" id="diaries"></div>
     <p class="hint" id="nkNone">Chưa có ngày nào đánh dấu “Nhật ký” trong lịch.</p>
+  </section>
+
+  <section id="th" class="page">
+    <div class="toolbar">
+      <p class="hint" style="margin:0">Cộng từ lịch công việc, không gồm các dòng "Nghiệm thu" và chỗ sửa tay trong biên bản. Dùng để đối chiếu với hợp đồng.</p>
+    </div>
+    <div id="summaryBox"></div>
   </section>
 
   <section id="soat" class="page">
@@ -364,6 +465,11 @@
         <h2>Nhật ký để in</h2>
         <p class="grow">Gộp mọi ngày vào một file Word, mỗi ngày bắt đầu ở trang mới.</p>
         <button class="btn big" data-export="merged"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Gộp nhật ký thành 1 file</button>
+      </div>
+      <div class="card">
+        <h2>Lịch ra Excel</h2>
+        <p class="grow">Ghi lịch đang có (gồm chỗ bạn sửa trên web và bảng lấp hố) theo đúng bố cục mà trang đọc được. Chỗ sửa trong biên bản không nằm trong file này.</p>
+        <button class="btn big" data-export="excel"><svg class="ic" aria-hidden="true"><use href="#i-sheet"/></svg>Xuất Excel</button>
       </div>
       <div class="card">
         <h2>Tuỳ chọn xuất</h2>

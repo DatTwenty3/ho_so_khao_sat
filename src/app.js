@@ -5,14 +5,31 @@ const $ = id => document.getElementById(id);
 const $$ = sel => [...document.querySelectorAll(sel)];
 const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer;
 
+/* Bản trên máy gắn với một dự án (build.py ghi ASSETS.project): phiên tự lưu của mỗi dự án để riêng. */
+const PROJECT = ASSETS.project || '';
+const storeKey = base => PROJECT ? `${base}|${PROJECT}` : base;
+
 /* Hai loại hồ sơ, mỗi loại có mẫu, dữ liệu mẫu và phiên tự lưu riêng. file: đuôi tên file tải xuống. */
 const MODES = {
-  dh: { key: 'hoso-khaosat-v1', label: 'địa hình', file: '', sample: ASSETS.sample,
+  dh: { key: storeKey('hoso-khaosat-v1'), label: 'địa hình', file: '', sample: ASSETS.sample,
         builtin: { nk: b64(ASSETS.nk), bb: b64(ASSETS.bb) } },
-  dc: { key: 'hoso-khaosat-dc-v1', label: 'địa chất', file: '-dia-chat', sample: ASSETS.dcSample,
+  dc: { key: storeKey('hoso-khaosat-dc-v1'), label: 'địa chất', file: '-dia-chat', sample: ASSETS.dcSample,
         builtin: { nk: b64(ASSETS.dcNk), bb: b64(ASSETS.dcBb) } },
 };
+/* Phiên lưu từ trước khi tách theo dự án: chuyển một lần cho dự án đang mở, không chuyển cho dự án sau. */
+if (PROJECT) try {
+  if (!localStorage.getItem('hoso-khaosat-moved')) {
+    for (const base of ['hoso-khaosat-v1', 'hoso-khaosat-dc-v1']) {
+      const old = localStorage.getItem(base);
+      if (old && !localStorage.getItem(storeKey(base))) localStorage.setItem(storeKey(base), old);
+    }
+    localStorage.setItem('hoso-khaosat-moved', PROJECT);
+  }
+} catch { /* không đọc được bộ nhớ trình duyệt */ }
 const MODE_KEY = 'hoso-khaosat-mode';
+const COMPACT_KEY = 'hoso-khaosat-compact';
+let compact = false;                 // bảng lịch dạng gọn
+try { compact = localStorage.getItem(COMPACT_KEY) === '1'; } catch { /* mặc định thoáng */ }
 let mode = 'dh';
 try { if (localStorage.getItem(MODE_KEY) === 'dc') mode = 'dc'; } catch { /* mặc định địa hình */ }
 const geo = () => mode === 'dc';
@@ -71,7 +88,7 @@ function persist() {
       localStorage.setItem(MODES[mode].key, JSON.stringify(state));
       previous = null;
     }
-  } catch { toast('Trình duyệt không cho tự lưu — hãy bấm "Lưu".', { error: true }); }
+  } catch { toast('Trình duyệt không cho tự lưu — hãy bấm "Lưu bản làm việc".', { error: true }); }
 }
 /* Người dùng sửa dữ liệu (khác với việc chỉ nạp vào). */
 function changed() { state.dirty = true; persist(); updateCounts(); }
@@ -180,9 +197,10 @@ async function buildAll() {
   const refs = recordRefs();
   const names = fileNames(refs.map(ref => { const rec = record(ref); return [rec.number, rec.date, prefixOf(ref)]; }));
   for (const [i, ref] of refs.entries()) out.set(folderOf(ref) + '/' + names[i], await bytes(await makeRecord(ref)));
-  if (geo() && out.size) {               // bìa và trang thông tin chung của sổ nhật ký: giữ nguyên như mẫu
-    out.set('Bìa nhật ký.docx', new Uint8Array(b64(ASSETS.dcBia)));
-    out.set('Thông tin chung.docx', new Uint8Array(b64(ASSETS.dcTtc)));
+  if (geo() && out.size) {               // bìa và trang thông tin chung của sổ nhật ký, theo "Thông tin chung"
+    const base = await readDefaults(templates);
+    for (const [name, key] of [['Bìa nhật ký.docx', 'dcBia'], ['Thông tin chung.docx', 'dcTtc']])
+      out.set(name, await buildExtra(b64(ASSETS[key]), state.info, base));
   }
   return out;
 }
@@ -258,6 +276,9 @@ function issues() {
     if (ref.type === 'NTLLK' && !String(rec.time ?? '').trim()) texts.push('Chưa nhập giờ lấp hố (file sẽ in dấu chấm).');
     texts.forEach(text => out.push({ where, text, key: ref.key }));
   }
+  const { unmatched } = geo() ? peopleChanges(state.info, defaults) : { unmatched: 0 };
+  if (unmatched) out.push({ where: 'Thông tin chung', tab: 'tt',
+    text: `${unmatched} người thêm hoặc bớt chưa đưa được vào file "Thông tin chung.docx" (biên bản vẫn đúng); sửa tay file đó.` });
   return out;
 }
 
@@ -270,6 +291,7 @@ function showRow(i) {
 }
 
 function openIssue(issue) {
+  if (issue.tab) return go(issue.tab);
   if (!issue.key) return showRow(issue.row);
   selected = issue.key;
   go('bb');
@@ -284,7 +306,24 @@ function renderIssues() {
     icon('alert'), el('span', {}, el('b', { textContent: issue.where }), el('span', { textContent: issue.text })))));
 }
 
+async function exportExcel() {
+  try {
+    const dated = state.schedule.filter(r => r.date);
+    if (!dated.length) throw new Error('Chưa có dòng nào có ngày');
+    const blob = scheduleWorkbook(state.schedule, geo() ? state.holes : {});
+    // Đọc lại chính file vừa tạo: nếu nhập lại mà ngày khác đi thì phải báo.
+    const back = scheduleFromSheet(await readXlsx(await blob.arrayBuffer()));
+    const wrong = dated.filter((r, i) => back[i]?.date !== r.date).length;
+    download(blob, `lich-khao-sat${MODES[mode].file}.xlsx`);
+    const notes = [`Đã xuất ${dated.length} dòng ra Excel. Chỗ sửa trong biên bản không ghi vào file này.`];
+    if (dated.length < state.schedule.length) notes.push(`${state.schedule.length - dated.length} dòng chưa có ngày không được ghi.`);
+    if (wrong) notes.push(`${wrong} dòng sẽ bị hiểu khác ngày khi nhập lại (lịch xếp lộn qua năm).`);
+    toast(notes.join(' '), { ms: 10000, error: !!wrong });
+  } catch (err) { console.error(err); toast('Không xuất được Excel: ' + err.message, { error: true }); }
+}
+
 const exporters = {
+  excel: exportExcel,
   all: () => run(async () => {
     const files = await buildAll();
     if (!files.size) throw new Error('Chưa có ngày nào đánh dấu Nhật ký hoặc Nghiệm thu');
@@ -309,12 +348,12 @@ function updateCounts() {
   $('goSoat').hidden = !left;
   $('goSoat').replaceChildren(icon('alert'), `${left} mục cần xem lại`);
   $('allInfo').textContent = geo()
-    ? `${nk} nhật ký và ${bb} biên bản, chia thư mục theo loại; kèm bìa và trang thông tin chung của sổ nhật ký (giữ nguyên như mẫu).`
+    ? `${nk} nhật ký và ${bb} biên bản, chia thư mục theo loại; kèm bìa và trang thông tin chung của sổ nhật ký (đổi theo tab Thông tin chung).`
     : `${nk} nhật ký và ${bb} biên bản nghiệm thu, chia sẵn thành hai thư mục.`;
   const dates = state.schedule.map(r => r.date).filter(Boolean).sort();
-  $('summary').textContent = dates.length
+  $('summary').textContent = (PROJECT ? PROJECT + ' · ' : '') + (dates.length
     ? `${state.schedule.length} ngày công việc · ${dmy(dates[0])} → ${dmy(dates[dates.length - 1])}`
-    : `Khảo sát ${MODES[mode].label} · nhật ký và biên bản từ lịch công việc`;
+    : `Khảo sát ${MODES[mode].label} · nhật ký và biên bản từ lịch công việc`);
 }
 
 function show() {
@@ -323,11 +362,17 @@ function show() {
   $('tabs').hidden = !has;
   $('actions').hidden = !has;              // màn hình trống đã có sẵn các nút này
   $$('section.page').forEach(s => { s.hidden = !has || s.id !== tab; });
-  $$('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === tab));
+  $$('.tab').forEach(t => {
+    t.classList.toggle('on', t.dataset.tab === tab);
+    if (t.dataset.tab === tab) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
+  });
   $('noHl').checked = state.noHighlight;
   $('convert').checked = state.convert;
   $('convert').closest('label').hidden = geo();
-  $$('#mode button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+  $$('#mode button').forEach(b => {
+    b.classList.toggle('on', b.dataset.mode === mode);
+    b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+  });
   $('schedHint').textContent = geo()
     ? 'Mỗi công việc một dòng, bắt đầu bằng “-”. Khối lượng ghi mỗi chỉ tiêu một dòng: Số mét khoan: 30m · Số mẫu đất: 15 mẫu · Thí nghiệm VST: 7 lần · Thí nghiệm SPT: 8 lần.'
     : 'Mỗi công việc một dòng, bắt đầu bằng “-”. Khối lượng ghi kèm đơn vị, cùng thứ tự với công việc (ví dụ 30 điểm, 7,5 km).';
@@ -343,6 +388,7 @@ function show() {
   if (tab === 'lich') renderSchedule();
   if (tab === 'bb') renderRecords();
   if (tab === 'nk') renderDiaries();
+  if (tab === 'th') renderSummary();
   if (tab === 'soat') renderIssues();
 }
 
@@ -378,7 +424,13 @@ function setMode(next) {
 function resetFilter() {
   filter = 'all';
   $('search').value = '';
-  $$('#filter button').forEach(b => b.classList.toggle('on', b.dataset.f === 'all'));
+  markFilter();
+}
+function markFilter() {
+  $$('#filter button').forEach(b => {
+    b.classList.toggle('on', b.dataset.f === filter);
+    b.setAttribute('aria-pressed', String(b.dataset.f === filter));
+  });
 }
 
 /* ---------- Thông tin chung ---------- */
@@ -399,6 +451,7 @@ async function loadDefaults() {
   catch (err) { console.error(err); toast('Không đọc được thông tin trong mẫu: ' + err.message, { error: true }); }
   if (at !== mode) return;           // đã chuyển loại hồ sơ trong lúc đọc
   defaults = found;
+  if (state.schedule.length) updateCounts();
   if (state.schedule.length && tab === 'tt') renderInfo();
 }
 
@@ -502,6 +555,13 @@ function renderSchedule() {
 
   const painters = [];
   const repaintChips = () => painters.forEach(paint => paint());
+  $('rows').closest('table').classList.toggle('compact', compact);
+  $('schedHint').hidden = compact;
+  $$('#density button').forEach(b => {
+    const on = (b.dataset.compact === '1') === compact;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
   $('rows').replaceChildren(...rows.map(([row, i]) => {
     const tr = el('tr', { className: row.nt ? 'nt' : '' });
     tr.dataset.i = i;
@@ -515,7 +575,7 @@ function renderSchedule() {
             if (n > 1) no = ' ×' + n;
           } else no = ' ' + docNo(state.schedule, i, key);
         }
-        b.replaceChildren(icon(row[key] ? 'check' : 'plus'), label + no);
+        b.replaceChildren(icon(row[key] ? 'check' : 'plus'), (compact ? key.toUpperCase() : label) + no);
         b.setAttribute('aria-pressed', String(!!row[key]));
       };
       b.onclick = () => { row[key] = !row[key]; repaintChips(); tr.className = row.nt ? 'nt' : ''; changed(); };
@@ -553,13 +613,25 @@ function renderSchedule() {
       };
       return node;
     };
-    const area = key => field(key, el('textarea', { rows: Math.max(1, row[key].split('\n').length) }));
+    const area = (key, placeholder) => field(key, el('textarea', { rows: Math.max(1, row[key].split('\n').length), placeholder }));
+    // Dạng gọn chỉ thấy dòng đầu: ghi rõ còn bao nhiêu dòng bị ẩn.
+    const hidden = key => {
+      const box = el('div', { className: 'morelines' });
+      const paint = () => {
+        const n = row[key].split('\n').filter(s => s.trim()).length - 1;
+        box.hidden = n < 1;
+        box.textContent = `+${n} dòng`;
+      };
+      painters.push(paint);
+      paint();
+      return box;
+    };
     tr.append(
       el('td', { className: 'stt', textContent: i + 1 }),
-      el('td', {}, field('date', el('input', { type: 'date' })), day, warn(dateWarning)),
-      el('td', {}, chip('nk', 'Nhật ký'), chip('nt', 'Nghiệm thu')),
-      el('td', {}, area('content')),
-      el('td', {}, area('qty'), warn(qtyWarning)),
+      el('td', { className: 'c-date' }, field('date', el('input', { type: 'date', title: weekday(row.date) })), day, warn(dateWarning)),
+      el('td', { className: 'c-chips' }, el('div', { className: 'chips' }, chip('nk', 'Nhật ký'), chip('nt', 'Nghiệm thu'))),
+      el('td', { className: 'c-content' }, area('content', 'Nội dung công việc'), hidden('content')),
+      el('td', { className: 'c-qty' }, area('qty', 'Khối lượng'), hidden('qty'), warn(qtyWarning)),
       el('td', { className: 'rowtools' },
         el('button', { className: 'btn ghost icon', title: 'Chèn ngày bên dưới', onclick: () => insertRow(i + 1) }, icon('plus')),
         el('button', { className: 'btn ghost danger icon', title: 'Xoá dòng này', onclick: () => removeRow(i) }, icon('close'))));
@@ -628,6 +700,31 @@ function renderRecords() {
   }));
   const current = refs.find(ref => ref.key === selected);
   renderEditor(current, () => paintItem(current));
+  renderTimes(refs, paintItem);
+}
+
+/* Giờ lấp của mọi hố khoan trên một bảng, khỏi mở từng biên bản. */
+function renderTimes(refs, repaint) {
+  const list = geo() ? refs.filter(r => r.type === 'NTLLK') : [];
+  $('times').hidden = !list.length;
+  if (!list.length) return;
+  const count = () => {
+    const left = list.filter(r => !String(record(r).time ?? '').trim()).length;
+    $('timesNote').textContent = left ? `còn ${left}/${list.length} hố chưa nhập` : `đã nhập đủ ${list.length} hố`;
+  };
+  $('timesRows').replaceChildren(...list.map(ref => {
+    const input = el('input', { type: 'text', value: record(ref).time ?? '', placeholder: 'vd: 16 giờ 50 phút' });
+    input.setAttribute('aria-label', `Giờ lấp hố ${ref.hole.label}`);
+    input.oninput = () => {
+      state.edits[ref.key] = { ...structuredClone(record(ref)), time: input.value };
+      changed();
+      repaint(ref);
+      count();
+      if (ref.key === selected) renderEditor(ref, () => repaint(ref));
+    };
+    return el('label', {}, `${ref.number}/NTLLK · ${ref.hole.label} · ${dmy(state.schedule[ref.i].date)}`, input);
+  }));
+  count();
 }
 
 function renderEditor(ref, repaint) {
@@ -646,7 +743,13 @@ function renderEditor(ref, repaint) {
       redraw();
     } } });
   } }, icon('reset'), 'Đề xuất lại từ lịch');
-  const touch = () => { state.edits[key] = rec; reset.disabled = false; changed(); repaint(); };
+  const touch = () => {
+    state.edits[key] = rec;
+    reset.disabled = false;
+    changed();
+    repaint();
+    if (ref.type === 'NTLLK') renderTimes(recordRefs(), () => repaint());
+  };
 
   const input = (obj, prop, type = 'text', label = '') => {
     const node = el('input', { type, value: obj[prop], oninput: e => { obj[prop] = e.target.value; touch(); } });
@@ -728,6 +831,34 @@ function renderEditor(ref, repaint) {
     ...body);
 }
 
+/* ---------- Tổng hợp khối lượng ---------- */
+function renderSummary() {
+  const cells = (tag, values) => el('tr', {}, ...values.map(v => el(tag, { textContent: v })));
+  const table = (head, rows, foot) => el('div', { className: 'card scroll' }, el('table', { className: 'sum' },
+    el('thead', {}, cells('th', head)),
+    el('tbody', {}, ...rows.map(r => cells('td', r))),
+    ...(foot ? [el('tfoot', {}, cells('td', foot))] : [])));
+  const note = text => el('div', { className: 'notice' }, icon('alert'), el('span', { textContent: text }));
+  const num = n => String(n).replace('.', ',');
+  const empty = el('p', { className: 'hint', textContent: 'Chưa có khối lượng nào để cộng.' });
+  let content;
+  if (geo()) {
+    const { rows, total } = holeSummary(state.schedule, state.holes || {});
+    content = rows.length ? [table(['Hố khoan', 'Số ngày khoan', 'Mét khoan', 'Mẫu đất', 'SPT', 'VST', 'Độ sâu bảng lấp (m)'],
+      rows.map(h => [cap(h.label), h.days, num(h.meters), h.samples, h.spt, h.vst, h.depth === null ? '—' : num(h.depth)]),
+      ['Tổng', '', num(total.meters), total.samples, total.spt, total.vst, ''])] : [empty];
+    const assigned = rows.reduce((sum, h) => sum + h.meters + h.samples + h.spt + h.vst, 0);
+    if (rows.length && Math.abs(assigned - (total.meters + total.samples + total.spt + total.vst)) > 0.001)
+      content.push(note('Dòng "Tổng" gồm cả khối lượng chưa gán được cho hố nào; xem tab Cần xem lại.'));
+  } else {
+    const { rows, skipped } = workSummary(state.schedule, state.convert);
+    content = rows.length ? [table(['Nội dung công việc', 'Đơn vị', 'Khối lượng', 'Số ngày'],
+      rows.map(r => [r.name, r.unit, r.qty, r.days]))] : [empty];
+    if (skipped.length) content.push(note(`Chưa cộng khối lượng không đọc được thành số ở dòng ${[...new Set(skipped)].join(', ')} của lịch.`));
+  }
+  $('summaryBox').replaceChildren(...content);
+}
+
 /* ---------- Nhật ký ---------- */
 function renderDiaries() {
   const rows = diaryRows();
@@ -761,7 +892,7 @@ function confirmReplace(keepsRecords = false) {
 
 function load(data) {
   // Tuỳ chọn tô vàng không lấy theo dữ liệu đã lưu: mỗi lần mở trang đều mặc định bỏ.
-  const { mode: _, ...rest } = withIds(data);
+  const { mode: _, project: __, ...rest } = withIds(data);
   state = { ...blank(), ...rest, noHighlight: state.noHighlight };
   selected = null;
   tab = 'lich';
@@ -841,6 +972,8 @@ async function openFile(file) {
       const data = JSON.parse(await file.text());
       const problem = dataError(data);
       if (problem) throw new Error(problem);
+      if (PROJECT && data.project && data.project !== PROJECT
+        && !confirm(`File này lưu từ dự án "${data.project}", còn trang đang mở dự án "${PROJECT}". Vẫn mở?`)) return;
       setMode(data.mode === 'dc' ? 'dc' : 'dh');     // file lưu trước đây không ghi loại: là địa hình
       if (confirmReplace()) { load({ ...data, dirty: true }); toast('Đã mở dữ liệu.'); }
     } else throw new Error('Chỉ nhận file .xlsx hoặc .json');
@@ -849,7 +982,7 @@ async function openFile(file) {
 
 /* Bản trên máy nhúng lịch thật của dự án: nạp lại như nhập chính file Excel đó. */
 async function loadSample() {
-  const real = !!ASSETS.project;
+  const real = !!PROJECT;
   if (!confirmReplace(real)) return;
   try { await loadSchedule(b64(MODES[mode].sample), real ? 'mở lịch dự án,' : 'tải dữ liệu mẫu,', real ? keptInfo() : {}, real); }
   catch (err) { console.error(err); toast((real ? 'Không mở được lịch dự án: ' : 'Không tải được dữ liệu mẫu: ') + err.message, { error: true }); }
@@ -900,6 +1033,19 @@ $$('[data-reset]').forEach(b => { b.onclick = () => {
 }; });
 
 $('goSoat').onclick = () => go('soat');
+const showMenu = open => {
+  $('moreMenu').hidden = !open;
+  $('moreBtn').setAttribute('aria-expanded', String(open));
+};
+$('moreBtn').onclick = e => { e.stopPropagation(); showMenu($('moreMenu').hidden); };
+document.addEventListener('click', () => showMenu(false));
+document.addEventListener('keydown', e => { if (e.key === 'Escape') showMenu(false); });
+$$('#density button').forEach(b => { b.onclick = () => {
+  compact = b.dataset.compact === '1';
+  try { localStorage.setItem(COMPACT_KEY, compact ? '1' : '0'); } catch { /* bỏ qua */ }
+  renderSchedule();
+  syncOffsets();
+}; });
 $('loadSample').onclick = loadSample;
 $('emptySample').onclick = loadSample;
 $('emptyManual').onclick = () => {
@@ -910,10 +1056,10 @@ $('emptyManual').onclick = () => {
 };
 $('restore').onclick = () => { load(previous); toast('Đã mở lại phiên trước.'); };
 $('saveJson').onclick = () => {
-  download(new Blob([JSON.stringify({ mode, ...state }, null, 1)], { type: 'application/json' }), `du-lieu-khao-sat${MODES[mode].file}.json`);
+  download(new Blob([JSON.stringify({ mode, project: PROJECT, ...state }, null, 1)], { type: 'application/json' }), `du-lieu-khao-sat${MODES[mode].file}.json`);
 };
 $('clearAll').onclick = () => {
-  if (!confirm('Xoá toàn bộ dữ liệu đang nhập? Bấm "Lưu" trước nếu muốn giữ lại.')) return;
+  if (!confirm('Xoá toàn bộ dữ liệu đang nhập? Bấm "Lưu bản làm việc" trước nếu muốn giữ lại.')) return;
   state = { ...blank(), noHighlight: state.noHighlight };
   previous = null;
   try { localStorage.removeItem(MODES[mode].key); } catch { /* bỏ qua */ }
@@ -934,7 +1080,7 @@ $$('[data-export]').forEach(b => { b.onclick = () => exporters[b.dataset.export]
 $$('[data-add]').forEach(b => { b.onclick = () => insertRow(state.schedule.length); });
 $$('#filter button').forEach(b => { b.onclick = () => {
   filter = b.dataset.f;
-  $$('#filter button').forEach(x => x.classList.toggle('on', x === b));
+  markFilter();
   renderSchedule();
   window.scrollTo(0, 0);
 }; });
@@ -954,8 +1100,11 @@ document.addEventListener('drop', e => {
   if (file) openFile(file);
 });
 
-if (ASSETS.project)
-  for (const id of ['loadSample', 'emptySample']) $(id).replaceChildren(icon('folder'), 'Mở lịch dự án');
+if (PROJECT)
+  for (const id of ['loadSample', 'emptySample']) {
+    $(id).replaceChildren(icon('folder'), el('span', { className: 'lbl', textContent: 'Mở lịch dự án' }));
+    $(id).title = 'Mở lịch dự án';
+  }
 
 /* Mở lên luôn trống; phiên tự lưu chỉ được mời mở lại. */
 previous = savedSession();
