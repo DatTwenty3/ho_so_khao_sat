@@ -180,13 +180,18 @@ const prefixOf = ref => geo() ? 'BB ' + ref.type : 'BBNT';
 const folderOf = ref => geo() ? GEO_TYPES[ref.type].folder : 'Biên bản nghiệm thu';
 
 const makeDiary = row => buildDoc(templates.nk, diaryFill(), row, state);
-async function makeRecord(ref) {
+/* Mẫu, cách thế và dữ liệu của một biên bản: dùng chung cho file lẻ và file gộp. */
+async function recordPart(ref) {
   const rec = record(ref);
-  if (!geo()) return buildDoc(templates.bb, fillRecordXml, rec, state);
-  if (ref.type !== 'NT') return buildDoc(templates.bb, GEO_FILL[ref.type], rec, state);
+  if (!geo()) return { template: templates.bb, fill: fillRecordXml, data: rec, opt: state };
+  if (ref.type !== 'NT') return { template: templates.bb, fill: GEO_FILL[ref.type], data: rec, opt: state };
   // Biên bản chung mượn bố cục địa hình: thế toàn bộ thông tin chung của địa chất vào.
   const info = { ...await readDefaults(templates), ...state.info };
-  return buildDoc(MODES.dh.builtin.bb, fillGeoNtXml, rec, { ...state, info });
+  return { template: MODES.dh.builtin.bb, fill: fillGeoNtXml, data: rec, opt: { ...state, info } };
+}
+async function makeRecord(ref) {
+  const { template, fill, data, opt } = await recordPart(ref);
+  return buildDoc(template, fill, data, opt);
 }
 
 async function buildAll() {
@@ -342,6 +347,13 @@ const exporters = {
     const files = await buildAll();
     if (!files.size) throw new Error('Chưa có ngày nào đánh dấu Nhật ký hoặc Nghiệm thu');
     download(zip(files), `ho-so-khao-sat${MODES[mode].file}.zip`);
+  }),
+  mergedBb: () => run(async () => {
+    const refs = recordRefs();
+    if (!refs.length) throw new Error('Chưa có ngày nào đánh dấu Nghiệm thu');
+    const parts = [];
+    for (const ref of refs) parts.push(await recordPart(ref));
+    download(await buildMergedParts(parts), `Bien ban khao sat${MODES[mode].file}.docx`);
   }),
   merged: () => run(async () => {
     const rows = diaryRows();

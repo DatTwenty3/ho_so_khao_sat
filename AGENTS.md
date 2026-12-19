@@ -224,6 +224,15 @@ theo; ngày người dùng đã chọn khác thì giữ. Ngày để trống tro
 - Quy đổi (nếu bật) chỉ áp cho `m` → `100m`, `ha` → `100ha`.
 - Tên nhóm mặc định `Khảo sát phần tuyến`; để trống thì bỏ dòng nhóm trong bảng.
 
+**Gộp biên bản** (nút "Gộp thành 1 file" ở tab Biên bản và thẻ "Biên bản để in"): `buildMergedParts` nhận nhiều phần
+`{ template, fill, data, opt }` (lấy từ `recordPart`, dùng chung với `makeRecord`), theo thứ tự `recordRefs`, mỗi phần sang
+trang mới. Phần dùng mẫu khác mẫu đầu (biên bản NT địa chất mượn mẫu địa hình): kiểu (style) khác định nghĩa được chép sang
+với mã `<id>M<n>`, kể cả `basedOn/next/link`. Không xử lý hình, đánh số, header/footer trong thân mẫu (hiện các mẫu không có)
+và lấy khổ giấy của mẫu đầu. `buildMerged` (nhật ký) gọi lại hàm này, đầu ra giữ nguyên từng byte.
+
+**Giờ lấp** (`fillBackfillXml`): ghi đè cả phần đuôi đoạn sau chữ "lấp hố khoan", kể cả chữ không tô vàng, để mẫu có sẵn giờ
+cũ ngoài vùng tô vàng không bị in hai lần giờ.
+
 **Tên file xuất.** `NK {số} {YYYY-MM-DD}.docx`, `BBNT {số} {ngày lập}.docx` (trùng thì thêm `(2)`);
 `ho-so-khao-sat.zip` gồm thư mục `Nhật ký/` và `Biên bản nghiệm thu/`; bản gộp `Nhat ky khao sat.docx`
 (mỗi ngày một trang mới; nếu mẫu có `titlePg` thì bỏ chân trang mặc định).

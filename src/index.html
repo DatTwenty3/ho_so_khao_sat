@@ -418,6 +418,7 @@
       <p class="hint" style="margin:0">Nội dung được đề xuất từ lịch. Biên bản nào bạn sửa tay sẽ giữ theo bản sửa.</p>
       <span class="spacer"></span>
       <label class="switch"><input type="checkbox" id="convert"> Quy đổi m → 100m, ha → 100ha</label>
+      <button class="btn" data-export="mergedBb"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Gộp thành 1 file</button>
     </div>
     <details class="card times" id="times" hidden>
       <summary><b>Giờ lấp hố khoan</b> <span id="timesNote"></span></summary>
@@ -467,6 +468,11 @@
         <h2>Nhật ký để in</h2>
         <p class="grow">Gộp mọi ngày vào một file Word, mỗi ngày bắt đầu ở trang mới.</p>
         <button class="btn big" data-export="merged"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Gộp nhật ký thành 1 file</button>
+      </div>
+      <div class="card">
+        <h2>Biên bản để in</h2>
+        <p class="grow">Gộp mọi biên bản vào một file Word theo thứ tự ngày trong lịch, mỗi biên bản bắt đầu ở trang mới.</p>
+        <button class="btn big" data-export="mergedBb"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Gộp biên bản thành 1 file</button>
       </div>
       <div class="card">
         <h2>Lịch ra Excel</h2>

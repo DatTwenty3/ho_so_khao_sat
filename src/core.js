@@ -467,12 +467,55 @@ async function buildDoc(template, fill, data, opt) {
 
 /* Gộp nhiều ngày nhật ký vào một file, mỗi ngày bắt đầu trang mới. */
 async function buildMerged(template, fill, list, opt) {
-  const files = await unzip(template);
-  let main = null, body = null, sect = null;
-  for (const [i, data] of list.entries()) {
-    const doc = parseXml(files.get('word/document.xml'));
-    render(doc, fill, data, opt);
+  return buildMergedParts(list.map(data => ({ template, fill, data, opt })));
+}
+
+/* Gộp nhiều tài liệu (có thể khác mẫu) vào một file theo mẫu của phần đầu, mỗi phần bắt đầu trang mới.
+   parts: [{ template, fill, data, opt }]. Phần dùng mẫu khác: kiểu (style) nào khác định nghĩa với mẫu đầu
+   được chép sang với mã mới, để giữ đúng trình bày của mẫu đó. Thân mẫu không được chứa hình hay đánh số. */
+async function buildMergedParts(parts) {
+  const files = await unzip(parts[0].template);
+  const foreign = new Map();            // mẫu khác -> { files, map: mã kiểu cũ -> mã mới }
+  let main = null, body = null, sect = null, styles = null, stylesChanged = false;
+  const styleEl = (doc, id) => [...doc.getElementsByTagNameNS(W, 'style')].find(s => s.getAttributeNS(W, 'styleId') === id);
+  const plain = node => new XMLSerializer().serializeToString(node).replace(/\s+w:rsid\w*="[^"]*"/g, '');
+  const mapStyle = (src, id) => {
+    if (src.map.has(id)) return src.map.get(id);
+    const def = styleEl(src.styles, id), mine = styleEl(styles, id);
+    if (!def || (mine && plain(mine) === plain(def))) { src.map.set(id, id); return id; }
+    const fresh = `${id}M${src.n}`;
+    src.map.set(id, fresh);
+    const copy = styles.importNode(def, true);
+    copy.setAttributeNS(W, 'w:styleId', fresh);
+    copy.removeAttributeNS(W, 'default');
+    const name = kid(copy, 'name');
+    if (name) name.setAttributeNS(W, 'w:val', `${name.getAttributeNS(W, 'val')} (${src.n})`);
+    for (const tag of ['basedOn', 'next', 'link']) {
+      const ref = kid(copy, tag);
+      if (ref) ref.setAttributeNS(W, 'w:val', mapStyle(src, ref.getAttributeNS(W, 'val')));
+    }
+    styles.documentElement.appendChild(copy);
+    stylesChanged = true;
+    return fresh;
+  };
+  for (const [i, part] of parts.entries()) {
+    let src = null, doc;
+    if (part.template === parts[0].template) doc = parseXml(files.get('word/document.xml'));
+    else {
+      if (!foreign.has(part.template)) {
+        const f = await unzip(part.template);
+        foreign.set(part.template, { files: f, styles: parseXml(f.get('word/styles.xml')), map: new Map(), n: foreign.size + 2 });
+      }
+      src = foreign.get(part.template);
+      doc = parseXml(src.files.get('word/document.xml'));
+    }
+    render(doc, part.fill, part.data, part.opt);
     const b = doc.getElementsByTagNameNS(W, 'body')[0];
+    if (src) {
+      styles ??= parseXml(files.get('word/styles.xml'));
+      for (const tag of ['pStyle', 'rStyle', 'tblStyle'])
+        for (const ref of b.getElementsByTagNameNS(W, tag)) ref.setAttributeNS(W, 'w:val', mapStyle(src, ref.getAttributeNS(W, 'val')));
+    }
     if (!i) { main = doc; body = b; sect = kid(b, 'sectPr'); continue; }
     [...b.children].filter(n => n.localName !== 'sectPr').forEach((n, j) => {
       const node = main.importNode(n, true);
@@ -489,6 +532,7 @@ async function buildMerged(template, fill, list, opt) {
   // Mẫu ẩn chân trang ở trang đầu (titlePg): giữ như vậy cho mọi ngày trong file gộp.
   if (sect && kid(sect, 'titlePg')) kids(sect, 'footerReference')
     .filter(f => f.getAttributeNS(W, 'type') === 'default').forEach(f => sect.removeChild(f));
+  if (stylesChanged) files.set('word/styles.xml', serializeXml(styles));
   files.set('word/document.xml', serializeXml(main));
   return zip(files);
 }

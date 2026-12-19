@@ -447,7 +447,14 @@ function fillWorkXml(doc, rec) {
 function fillBackfillXml(doc, rec) {
   const body = fillGeoHead(doc, rec, 'NTLLK');
   const done = need(kids(body, 'p').find(p => textOf(p).includes('Khối lượng thực hiện') && hlRuns(p).length), 'thời điểm lấp hố khoan');
-  fillPara(done, `${rec.holeLabel} vào lúc ${rec.time.trim() || '…… giờ …… phút'}: Ngày ${dmy(rec.fillDate || rec.date)}`);
+  // Ghi đè cả phần đuôi sau "lấp hố khoan" (kể cả chữ giờ, ngày không tô vàng trong mẫu), để không còn sót giờ cũ.
+  const doneText = `${rec.holeLabel} vào lúc ${rec.time.trim() || '…… giờ …… phút'}: Ngày ${dmy(rec.fillDate || rec.date)}`;
+  const tail = /lấp hố khoan\s*(\S[\s\S]*)$/i;
+  if (tail.test(tNodes(done).map(t => t.textContent).join('').normalize('NFC'))) {
+    hlRuns(done).slice(1).forEach(r => r.parentNode.removeChild(r));
+    replaceAcross(tNodes(done), tail, doneText);
+  }
+  if (!textOf(done).includes(doneText)) fillPara(done, doneText);   // mẫu gõ kiểu khác: thế như cũ
   const concl = need(kids(body, 'p').find(p => textOf(p).includes('Chấp nhận nghiệm thu') && hlRuns(p).length), 'phần kết luận');
   fillPara(concl, rec.holeLabel);
 

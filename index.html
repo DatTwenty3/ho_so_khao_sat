@@ -418,6 +418,7 @@
       <p class="hint" style="margin:0">Nội dung được đề xuất từ lịch. Biên bản nào bạn sửa tay sẽ giữ theo bản sửa.</p>
       <span class="spacer"></span>
       <label class="switch"><input type="checkbox" id="convert"> Quy đổi m → 100m, ha → 100ha</label>
+      <button class="btn" data-export="mergedBb"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Gộp thành 1 file</button>
     </div>
     <details class="card times" id="times" hidden>
       <summary><b>Giờ lấp hố khoan</b> <span id="timesNote"></span></summary>
@@ -467,6 +468,11 @@
         <h2>Nhật ký để in</h2>
         <p class="grow">Gộp mọi ngày vào một file Word, mỗi ngày bắt đầu ở trang mới.</p>
         <button class="btn big" data-export="merged"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Gộp nhật ký thành 1 file</button>
+      </div>
+      <div class="card">
+        <h2>Biên bản để in</h2>
+        <p class="grow">Gộp mọi biên bản vào một file Word theo thứ tự ngày trong lịch, mỗi biên bản bắt đầu ở trang mới.</p>
+        <button class="btn big" data-export="mergedBb"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Gộp biên bản thành 1 file</button>
       </div>
       <div class="card">
         <h2>Lịch ra Excel</h2>
@@ -963,12 +969,55 @@ async function buildDoc(template, fill, data, opt) {
 
 /* Gộp nhiều ngày nhật ký vào một file, mỗi ngày bắt đầu trang mới. */
 async function buildMerged(template, fill, list, opt) {
-  const files = await unzip(template);
-  let main = null, body = null, sect = null;
-  for (const [i, data] of list.entries()) {
-    const doc = parseXml(files.get('word/document.xml'));
-    render(doc, fill, data, opt);
+  return buildMergedParts(list.map(data => ({ template, fill, data, opt })));
+}
+
+/* Gộp nhiều tài liệu (có thể khác mẫu) vào một file theo mẫu của phần đầu, mỗi phần bắt đầu trang mới.
+   parts: [{ template, fill, data, opt }]. Phần dùng mẫu khác: kiểu (style) nào khác định nghĩa với mẫu đầu
+   được chép sang với mã mới, để giữ đúng trình bày của mẫu đó. Thân mẫu không được chứa hình hay đánh số. */
+async function buildMergedParts(parts) {
+  const files = await unzip(parts[0].template);
+  const foreign = new Map();            // mẫu khác -> { files, map: mã kiểu cũ -> mã mới }
+  let main = null, body = null, sect = null, styles = null, stylesChanged = false;
+  const styleEl = (doc, id) => [...doc.getElementsByTagNameNS(W, 'style')].find(s => s.getAttributeNS(W, 'styleId') === id);
+  const plain = node => new XMLSerializer().serializeToString(node).replace(/\s+w:rsid\w*="[^"]*"/g, '');
+  const mapStyle = (src, id) => {
+    if (src.map.has(id)) return src.map.get(id);
+    const def = styleEl(src.styles, id), mine = styleEl(styles, id);
+    if (!def || (mine && plain(mine) === plain(def))) { src.map.set(id, id); return id; }
+    const fresh = `${id}M${src.n}`;
+    src.map.set(id, fresh);
+    const copy = styles.importNode(def, true);
+    copy.setAttributeNS(W, 'w:styleId', fresh);
+    copy.removeAttributeNS(W, 'default');
+    const name = kid(copy, 'name');
+    if (name) name.setAttributeNS(W, 'w:val', `${name.getAttributeNS(W, 'val')} (${src.n})`);
+    for (const tag of ['basedOn', 'next', 'link']) {
+      const ref = kid(copy, tag);
+      if (ref) ref.setAttributeNS(W, 'w:val', mapStyle(src, ref.getAttributeNS(W, 'val')));
+    }
+    styles.documentElement.appendChild(copy);
+    stylesChanged = true;
+    return fresh;
+  };
+  for (const [i, part] of parts.entries()) {
+    let src = null, doc;
+    if (part.template === parts[0].template) doc = parseXml(files.get('word/document.xml'));
+    else {
+      if (!foreign.has(part.template)) {
+        const f = await unzip(part.template);
+        foreign.set(part.template, { files: f, styles: parseXml(f.get('word/styles.xml')), map: new Map(), n: foreign.size + 2 });
+      }
+      src = foreign.get(part.template);
+      doc = parseXml(src.files.get('word/document.xml'));
+    }
+    render(doc, part.fill, part.data, part.opt);
     const b = doc.getElementsByTagNameNS(W, 'body')[0];
+    if (src) {
+      styles ??= parseXml(files.get('word/styles.xml'));
+      for (const tag of ['pStyle', 'rStyle', 'tblStyle'])
+        for (const ref of b.getElementsByTagNameNS(W, tag)) ref.setAttributeNS(W, 'w:val', mapStyle(src, ref.getAttributeNS(W, 'val')));
+    }
     if (!i) { main = doc; body = b; sect = kid(b, 'sectPr'); continue; }
     [...b.children].filter(n => n.localName !== 'sectPr').forEach((n, j) => {
       const node = main.importNode(n, true);
@@ -985,6 +1034,7 @@ async function buildMerged(template, fill, list, opt) {
   // Mẫu ẩn chân trang ở trang đầu (titlePg): giữ như vậy cho mọi ngày trong file gộp.
   if (sect && kid(sect, 'titlePg')) kids(sect, 'footerReference')
     .filter(f => f.getAttributeNS(W, 'type') === 'default').forEach(f => sect.removeChild(f));
+  if (stylesChanged) files.set('word/styles.xml', serializeXml(styles));
   files.set('word/document.xml', serializeXml(main));
   return zip(files);
 }
@@ -1597,7 +1647,14 @@ function fillWorkXml(doc, rec) {
 function fillBackfillXml(doc, rec) {
   const body = fillGeoHead(doc, rec, 'NTLLK');
   const done = need(kids(body, 'p').find(p => textOf(p).includes('Khối lượng thực hiện') && hlRuns(p).length), 'thời điểm lấp hố khoan');
-  fillPara(done, `${rec.holeLabel} vào lúc ${rec.time.trim() || '…… giờ …… phút'}: Ngày ${dmy(rec.fillDate || rec.date)}`);
+  // Ghi đè cả phần đuôi sau "lấp hố khoan" (kể cả chữ giờ, ngày không tô vàng trong mẫu), để không còn sót giờ cũ.
+  const doneText = `${rec.holeLabel} vào lúc ${rec.time.trim() || '…… giờ …… phút'}: Ngày ${dmy(rec.fillDate || rec.date)}`;
+  const tail = /lấp hố khoan\s*(\S[\s\S]*)$/i;
+  if (tail.test(tNodes(done).map(t => t.textContent).join('').normalize('NFC'))) {
+    hlRuns(done).slice(1).forEach(r => r.parentNode.removeChild(r));
+    replaceAcross(tNodes(done), tail, doneText);
+  }
+  if (!textOf(done).includes(doneText)) fillPara(done, doneText);   // mẫu gõ kiểu khác: thế như cũ
   const concl = need(kids(body, 'p').find(p => textOf(p).includes('Chấp nhận nghiệm thu') && hlRuns(p).length), 'phần kết luận');
   fillPara(concl, rec.holeLabel);
 
@@ -2019,13 +2076,18 @@ const prefixOf = ref => geo() ? 'BB ' + ref.type : 'BBNT';
 const folderOf = ref => geo() ? GEO_TYPES[ref.type].folder : 'Biên bản nghiệm thu';
 
 const makeDiary = row => buildDoc(templates.nk, diaryFill(), row, state);
-async function makeRecord(ref) {
+/* Mẫu, cách thế và dữ liệu của một biên bản: dùng chung cho file lẻ và file gộp. */
+async function recordPart(ref) {
   const rec = record(ref);
-  if (!geo()) return buildDoc(templates.bb, fillRecordXml, rec, state);
-  if (ref.type !== 'NT') return buildDoc(templates.bb, GEO_FILL[ref.type], rec, state);
+  if (!geo()) return { template: templates.bb, fill: fillRecordXml, data: rec, opt: state };
+  if (ref.type !== 'NT') return { template: templates.bb, fill: GEO_FILL[ref.type], data: rec, opt: state };
   // Biên bản chung mượn bố cục địa hình: thế toàn bộ thông tin chung của địa chất vào.
   const info = { ...await readDefaults(templates), ...state.info };
-  return buildDoc(MODES.dh.builtin.bb, fillGeoNtXml, rec, { ...state, info });
+  return { template: MODES.dh.builtin.bb, fill: fillGeoNtXml, data: rec, opt: { ...state, info } };
+}
+async function makeRecord(ref) {
+  const { template, fill, data, opt } = await recordPart(ref);
+  return buildDoc(template, fill, data, opt);
 }
 
 async function buildAll() {
@@ -2181,6 +2243,13 @@ const exporters = {
     const files = await buildAll();
     if (!files.size) throw new Error('Chưa có ngày nào đánh dấu Nhật ký hoặc Nghiệm thu');
     download(zip(files), `ho-so-khao-sat${MODES[mode].file}.zip`);
+  }),
+  mergedBb: () => run(async () => {
+    const refs = recordRefs();
+    if (!refs.length) throw new Error('Chưa có ngày nào đánh dấu Nghiệm thu');
+    const parts = [];
+    for (const ref of refs) parts.push(await recordPart(ref));
+    download(await buildMergedParts(parts), `Bien ban khao sat${MODES[mode].file}.docx`);
   }),
   merged: () => run(async () => {
     const rows = diaryRows();
