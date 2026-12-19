@@ -346,6 +346,8 @@ const need = (x, what) => {
 };
 
 const dmy = iso => iso.split('-').reverse().join('/');
+/* Số TT của bảng khối lượng: dòng con (sub, ví dụ "- Mẫu nguyên dạng") để trống, không đếm. */
+const itemNos = items => { let n = 0; return items.map(it => it.sub ? '' : String(++n)); };
 const longDate = iso => { const [, m, d] = iso.split('-'); return `ngày ${d} tháng ${m} năm`; };
 
 function fillDiaryXml(doc, row, items = dayItems(row)) {
@@ -442,7 +444,8 @@ function fillRecordXml(doc, rec) {
   const group = need(trs[1], 'dòng nhóm'), proto = need(trs[2], 'dòng công việc').cloneNode(true);
   kids(group, 'tc').forEach((tc, i) => { if (i === 1) fillCell(tc, rec.group); });
   if (!rec.group.trim()) table.removeChild(group);
-  fillRows(table, proto, trs.slice(2), rec.items.map((it, i) => [String(i + 1), it.name, it.unit, it.qty]));
+  const nos = itemNos(rec.items);
+  fillRows(table, proto, trs.slice(2), rec.items.map((it, i) => [nos[i], it.name, it.unit, it.qty]));
   keepSignature(body, table);
 }
 

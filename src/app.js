@@ -796,10 +796,10 @@ function renderEditor(ref, repaint) {
   /* Bảng sửa được: cols = [{ key, title, width, long }]; numbered = có cột TT tự đánh. */
   const grid = (list, cols, numbered) => {
     const tbody = el('tbody');
-    const draw = () => tbody.replaceChildren(...list.map((it, j) => el('tr', {},
-      ...(numbered ? [el('td', { className: 'stt', textContent: j + 1 })] : []),
+    const draw = () => { const nos = itemNos(list); tbody.replaceChildren(...list.map((it, j) => el('tr', {},
+      ...(numbered ? [el('td', { className: 'stt', textContent: nos[j] })] : []),
       ...cols.map(c => el('td', {}, c.long ? area(it, c.key, c.title) : input(it, c.key, 'text', c.title))),
-      el('td', {}, el('button', { className: 'btn ghost danger icon', title: 'Xoá dòng', onclick: () => { list.splice(j, 1); touch(); draw(); } }, icon('close'))))));
+      el('td', {}, el('button', { className: 'btn ghost danger icon', title: 'Xoá dòng', onclick: () => { list.splice(j, 1); touch(); draw(); } }, icon('close')))))); };
     draw();
     const head = [...(numbered ? [{ title: 'TT', width: 36 }] : []), ...cols, { title: '', width: 40 }];
     return [

@@ -193,6 +193,19 @@ function holeTotals(schedule, key, upto) {
   return { sum, doubtful, days, unsplit, split: any && split };
 }
 
+/* Mẫu nguyên dạng / không nguyên dạng của một hố: theo Excel nếu mọi dòng mẫu ghi rõ loại,
+   không thì nguyên dạng = số lần VST, không nguyên dạng = số lần SPT (người dùng chốt). */
+const sampleKinds = ({ sum, split }) => split ? { nd: sum.nd, knd: sum.knd, exact: true } : { nd: sum.vst, knd: sum.spt, exact: false };
+
+/* Cộng loại mẫu của mọi hố khoan tính đến dòng upto. */
+function allSampleKinds(schedule, upto) {
+  const keys = new Set();
+  for (let i = 0; i <= upto; i++) drilled(schedule[i]).forEach(h => keys.add(h.key));
+  const out = { nd: 0, knd: 0 };
+  for (const key of keys) { const k = sampleKinds(holeTotals(schedule, key, upto)); out.nd += k.nd; out.knd += k.knd; }
+  return out;
+}
+
 /* "Khoan xoay … ở trên cạn / dưới nước": theo dòng khoan trong lịch. */
 const placeOf = sum => sum.water && !sum.land ? 'dưới nước' : sum.water ? 'trên cạn và dưới nước' : 'trên cạn';
 const doubtText = (schedule, rows) => `khối lượng ${rows.map(i => rowPlace(schedule[i])).join(', ')} có lỗi (xem mục của ${rows.length > 1 ? 'các ngày' : 'ngày'} đó trong danh sách này)`;
@@ -272,10 +285,15 @@ function geoRefs(schedule) {
 
 const geoSubject = line => cap(nfc(line).replace(/^nghiệm thu\s+/i, '').replace(/\s*:\s*["“][^"”]*["”]\s*\.?\s*$/, '').replace(/[.;]+$/, '').trim());
 
-function drillItems(sum, depthName) {
+/* kinds = { nd, knd }: thêm hai dòng con mẫu nguyên dạng / không nguyên dạng dưới dòng số mẫu. */
+function drillItems(sum, depthName, kinds) {
   const items = [
     { name: depthName, unit: 'Mét', qty: fmtDepth(sum.meters) },
     { name: 'Số mẫu đất lấy ngoài hiện trường', unit: 'Mẫu', qty: String(sum.samples) },
+    ...(kinds ? [
+      { name: '- Mẫu nguyên dạng', unit: 'Mẫu', qty: String(kinds.nd), sub: true },
+      { name: '- Mẫu không nguyên dạng', unit: 'Mẫu', qty: String(kinds.knd), sub: true },
+    ] : []),
     { name: 'Thí nghiệm xuyên tiêu chuẩn SPT. Cấp đất đá cấp I-III', unit: 'Lần', qty: String(sum.spt) },
   ];
   if (sum.vst) items.push({ name: 'Thí nghiệm cắt cánh VST', unit: 'Lần', qty: String(sum.vst) });
@@ -296,7 +314,11 @@ function geoSuggest(data, ref) {
     let items = subjects.map(name => ({ name, unit: '', qty: '' }));
     if (accepted.some(l => /hoàn thành/i.test(nfc(l)))) {
       const { sum, doubtful } = holeTotals(schedule, null, ref.i);
-      items = drillItems(sum, 'Khoan xoay bơm rửa để lấy mẫu ở trên cạn. Cấp đất đá I-III');
+      const kinds = allSampleKinds(schedule, ref.i);
+      items = drillItems(sum, 'Khoan xoay bơm rửa để lấy mẫu ở trên cạn. Cấp đất đá I-III', kinds);
+      if (kinds.nd + kinds.knd !== sum.samples)
+        warnings.push(`Mẫu nguyên dạng + không nguyên dạng của các hố (${kinds.nd} + ${kinds.knd} = ${kinds.nd + kinds.knd}) khác tổng số mẫu `
+          + `${sum.samples}. Cách sửa: xem mục số mẫu của từng hố và khối lượng chưa rõ hố trong danh sách này, hoặc sửa hai dòng này trong biên bản.`);
       if (sum.water) {        // có hố khoan dưới nước: tách mét khoan theo nơi khoan
         const rows = [['dưới nước', sum.water]];
         if (sum.land) rows.unshift(['trên cạn', sum.land]);
@@ -319,9 +341,8 @@ function geoSuggest(data, ref) {
   if (ref.type === 'LMVL') {
     // Excel ghi rõ "(12 nguyên dạng, 3 không nguyên dạng)" ở mọi dòng mẫu của hố thì lấy theo đó.
     // Không thì: nguyên dạng = số lần VST, không nguyên dạng = số lần SPT (người dùng chốt, sửa tay được).
-    const { split, unsplit } = totals;
-    let nd = sum.vst, knd = sum.spt;
-    if (split) { nd = sum.nd; knd = sum.knd; }
+    const { split, unsplit } = totals, { nd, knd } = sampleKinds(totals);
+    if (split) { /* lấy theo Excel */ }
     else if (sum.nd + sum.knd > 0 || sum.vst + sum.spt !== sum.samples) {
       // Cả hố không ghi loại mẫu và VST + SPT = số mẫu: đúng quy tắc đã chốt, không cần nhắc.
       const where = unsplit.map(({ i, q }) => `${qtyCell(schedule[i])} (${ddmm(schedule[i].date)}: "${qtyText(q)}")`).join(', ');
@@ -335,7 +356,7 @@ function geoSuggest(data, ref) {
     const depth = `Khoan xoay bơm rửa để lấy mẫu ở ${placeOf(sum)}. Độ sâu hố khoan từ 0,0m đến ${fmtDepth(sum.meters)}m. Cấp đất đá I-III`;
     return {
       ...base, hangMuc: hole.bridge, group: `Khảo sát địa chất hố khoan ${hole.label}`,
-      items: drillItems(sum, depth), conclusions: `Khảo sát địa chất hố khoan ${hole.label}`,
+      items: drillItems(sum, depth, sampleKinds(totals)), conclusions: `Khảo sát địa chất hố khoan ${hole.label}`,
     };
   }
   const layers = structuredClone(holes[hole.key] || []);
@@ -440,7 +461,8 @@ function fillWorkXml(doc, rec) {
   const group = need(trs[1], 'dòng nhóm'), proto = need(trs[2], 'dòng công việc').cloneNode(true);
   kids(group, 'tc').forEach((tc, i) => { if (i === 1) fillCell(tc, rec.group); });
   if (!rec.group.trim()) table.removeChild(group);
-  fillRows(table, proto, trs.slice(2), rec.items.map((it, i) => [String(i + 1), it.name, it.unit, it.qty]));
+  const nos = itemNos(rec.items);
+  fillRows(table, proto, trs.slice(2), rec.items.map((it, i) => [nos[i], it.name, it.unit, it.qty]));
   keepSignature(body, table);
 }
 

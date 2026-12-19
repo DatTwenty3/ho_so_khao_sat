@@ -224,6 +224,10 @@ theo; ngày người dùng đã chọn khác thì giữ. Ngày để trống tro
 - Quy đổi (nếu bật) chỉ áp cho `m` → `100m`, `ha` → `100ha`.
 - Tên nhóm mặc định `Khảo sát phần tuyến`; để trống thì bỏ dòng nhóm trong bảng.
 
+**Dòng loại mẫu.** Bảng khối lượng của `NTTP` và biên bản hoàn thành có hai dòng con dưới "Số mẫu đất…":
+`- Mẫu nguyên dạng`, `- Mẫu không nguyên dạng` (`sub: true`, cột TT để trống; `itemNos` đánh số bỏ qua dòng con). Số lấy như
+biên bản LMVL (`sampleKinds`); biên bản hoàn thành cộng theo từng hố (`allSampleKinds`) và cảnh báo nếu khác tổng số mẫu.
+
 **Gộp biên bản** (nút "Gộp thành 1 file" ở tab Biên bản và thẻ "Biên bản để in"): `buildMergedParts` nhận nhiều phần
 `{ template, fill, data, opt }` (lấy từ `recordPart`, dùng chung với `makeRecord`), theo thứ tự `recordRefs`, mỗi phần sang
 trang mới. Phần dùng mẫu khác mẫu đầu (biên bản NT địa chất mượn mẫu địa hình): kiểu (style) khác định nghĩa được chép sang
