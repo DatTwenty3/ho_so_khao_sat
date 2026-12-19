@@ -263,17 +263,25 @@ const conflictText = fields =>
 function issues() {
   const out = [];
   state.schedule.forEach((row, i) => {
-    const where = `Lịch · dòng ${i + 1} · ${row.date ? dmy(row.date) : 'chưa có ngày'}`;
-    const texts = [dateWarning(i), qtyWarning(i)];
+    const where = `Lịch · dòng ${i + 1} · ${row.date ? dmy(row.date) : 'chưa có ngày'}${row.src?.row ? ' · Excel dòng ' + row.src.row : ''}`;
+    const texts = [dateWarning(i), ...(geo() ? geoRowProblems(row).map(p => p.text) : [qtyWarning(i)])];
     if (!row.date && (row.nk || row.nt)) texts.push('Chưa có ngày nên dòng này không được xuất');
+    // Có dòng "Nghiệm thu …" mà chưa đánh dấu N.THU: không tạo biên bản.
+    const accept = lines(row.content).filter(isAccept);
+    if (row.date && !row.nt && accept.length) {
+      const cell = row.src?.row && row.src.nt ? `ô ${row.src.nt}${row.src.row}` : 'cột N.THU';
+      texts.push(`Nội dung có ${accept.length} dòng "Nghiệm thu …" (${accept[0].slice(0, 60)}${accept[0].length > 60 ? '…' : ''}) nhưng ${cell} `
+        + `chưa đánh dấu nên không tạo biên bản. Cách sửa: ghi "x" vào ${cell}; nếu chưa nghiệm thu ngày này thì bỏ các dòng đó.`);
+    }
     texts.filter(Boolean).forEach(text => out.push({ where, text, row: i }));
   });
+  if (geo()) for (const p of geoHoleProblems(state.schedule, recordRefs())) out.push({ ...p, tab: 'lich' });
   for (const ref of recordRefs()) {
     const rec = record(ref);
     const where = `Biên bản ${rec.number}/${ref.type} · ${dmy(state.schedule[ref.i].date)}${ref.hole ? ' · ' + ref.hole.label : ''}`;
     const texts = [...rec.warnings];
     if (state.conflicts[ref.key]) texts.push(conflictText(state.conflicts[ref.key]));
-    if (ref.type === 'NTLLK' && !String(rec.time ?? '').trim()) texts.push('Chưa nhập giờ lấp hố (file sẽ in dấu chấm).');
+    if (ref.type === 'NTLLK' && !String(rec.time ?? '').trim()) texts.push('Chưa nhập giờ lấp hố (file sẽ in dấu chấm). Cách sửa: nhập giờ trong biên bản này, hoặc để trống nếu sẽ ghi tay.');
     texts.forEach(text => out.push({ where, text, key: ref.key }));
   }
   const { unmatched } = geo() ? peopleChanges(state.info, defaults) : { unmatched: 0 };
@@ -303,7 +311,13 @@ function renderIssues() {
   $('soatNone').hidden = !!list.length;
   $('soatList').hidden = !list.length;
   $('soatList').replaceChildren(...list.map(issue => el('button', { className: 'issue', onclick: () => openIssue(issue) },
-    icon('alert'), el('span', {}, el('b', { textContent: issue.where }), el('span', { textContent: issue.text })))));
+    icon('alert'), el('span', {}, el('b', { textContent: issue.where }), ...issueText(issue.text)))));
+}
+/* "Sai gì. Cách sửa: …" -> hai dòng, phần cách sửa in đậm hơn để dễ thấy. */
+function issueText(text) {
+  const at = text.indexOf('Cách sửa:');
+  if (at < 0) return [el('span', { textContent: text })];
+  return [el('span', { textContent: text.slice(0, at).trim() }), el('span', { className: 'fix', textContent: text.slice(at).trim() })];
 }
 
 async function exportExcel() {
@@ -865,7 +879,7 @@ function renderDiaries() {
   $('nkNone').hidden = !!rows.length;
   $('diaries').replaceChildren(...rows.map(row => {
     const items = diaryItems(row);
-    const warning = geo() ? geoRowWarning(row)
+    const warning = geo() ? geoRowProblems(row).map(p => p.text).join(' ')
       : qtyMismatch(row) ? 'Số dòng khối lượng không khớp số công việc' : '';
     return el('article', { className: 'card diary' },
       el('header', {}, el('b', { textContent: `Số ${diaryNo(row)} · ${dmy(row.date)}` }), el('span', { textContent: weekday(row.date) })),
@@ -874,7 +888,7 @@ function renderDiaries() {
         if (it.qty) li.append(el('span', { className: 'qty', textContent: `${it.qty} ${it.unit}`.trim() }));
         return li;
       }) : [el('li', { textContent: '(chưa có nội dung)' })])),
-      ...(warning ? [el('div', { className: 'notice' }, icon('alert'), el('span', { textContent: warning + ' — kiểm tra lại.' }))] : []),
+      ...(warning ? [el('div', { className: 'notice' }, icon('alert'), el('span', { textContent: geo() ? warning : warning + ' — kiểm tra lại.' }))] : []),
       el('footer', {},
         el('button', { className: 'btn ghost', onclick: () => showRow(state.schedule.indexOf(row)) }, icon('pencil'), 'Sửa'),
         el('button', { className: 'btn', onclick: () => run(async () => download(await makeDiary(row), fileNames([[diaryNo(row), row.date, 'NK']])[0])) }, icon('download'), 'Tải')));

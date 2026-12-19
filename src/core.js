@@ -113,6 +113,8 @@ function sheetRows(xml, shared, all) {
       else if (v) val = t === 's' ? shared[+v.textContent] : (t === 'str' ? v.textContent : Number(v.textContent));
       cells[col] = val;
     }
+    // Số dòng trong Excel (dòng trống không có thẻ <row>), để cảnh báo chỉ được đúng ô. Không đếm vào Object.keys.
+    Object.defineProperty(cells, '#', { value: +row.getAttribute('r') || rows.length + 1 });
     rows.push(cells);
   }
   return rows;
@@ -149,6 +151,7 @@ function scheduleFromSheet(rows) {
       date,
       content: String(r[c.content] ?? '').replace(/\r/g, '').trim(),
       qty: String(r[c.qty] ?? '').replace(/\r/g, '').trim(),
+      src: { row: r['#'], nt: c.nt, nk: c.nk, content: c.content, qty: c.qty },   // vị trí trong Excel
     });
   }
   if (!out.length) throw new Error('Không đọc được dòng dữ liệu nào');

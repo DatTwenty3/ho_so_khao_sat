@@ -12,6 +12,14 @@ const GEO_TYPES = {
 
 const nfc = s => String(s ?? '').normalize('NFC');
 
+/* Vị trí của dòng lịch trong Excel, để cảnh báo chỉ đúng ô. Dòng thêm trên web không có vị trí. */
+const ddmm = iso => iso ? dmy(iso).slice(0, 5) : 'chưa có ngày';
+const cellOf = (row, col) => row.src?.row && row.src[col] ? row.src[col] + row.src.row : '';
+const rowPlace = row => `ngày ${ddmm(row.date)}${row.src?.row ? ` (Excel dòng ${row.src.row})` : ''}`;
+const qtyCell = row => cellOf(row, 'qty') ? `ô ${cellOf(row, 'qty')}` : 'cột khối lượng';
+const contentCell = row => cellOf(row, 'content') ? `ô ${cellOf(row, 'content')}` : 'cột nội dung';
+const qtyText = q => `${q.name}: ${q.qty}${q.unit ? ' ' + q.unit : ''}${q.note ? ` (${q.note})` : ''}`;
+
 /* "hố khoan mố M1 (Cầu số 2)" -> [{ key: 'M1-CS2', label: 'mố M1 (Cầu số 2)', bridge: 'Cầu số 2' }].
    Một câu có thể ghi nhiều hố: "hố khoan mố M2 (Cầu số 1), M1 (Cầu số 2)". Hố không ghi mố/trụ thì
    suy theo mã (M: mố, T: trụ). */
@@ -113,46 +121,81 @@ function drilled(row) {
   const found = new Map();
   for (const line of lines(row.content)) {
     if (isAccept(line) || !/khoan khảo sát hố khoan/i.test(nfc(line))) continue;
-    for (const hole of holesOf(line)) found.set(hole.key, hole);
+    const water = /dưới\s+nước/i.test(nfc(line));
+    for (const hole of holesOf(line)) found.set(hole.key, { ...hole, water });
   }
   return [...found.values()];
 }
 
-function geoRowWarning(row) {
-  const qty = geoQty(row).filter(q => !q.head);
-  if (!qty.length) return '';
-  if (qty.some(q => !q.key || parseNum(q.qty) === null)) return 'Có dòng khối lượng không nhận ra';
-  const holes = drilled(row);
-  if (!holes.length) return 'Không rõ khối lượng của hố nào';
-  const lost = qty.filter(q => !qtyHole(q, holes));
-  if (!lost.length) return '';
-  const bridges = [...new Set(lost.map(q => q.bridge).filter(Boolean))];
-  return bridges.length ? `Không rõ khối lượng ${bridges.join(', ')} của hố nào`
-    : 'Khoan nhiều hố trong một ngày — chia khối lượng bằng dòng "* Cầu số n"';
+/* Lỗi của một dòng lịch: { short (nhãn trong bảng), text (sai ở đâu, sai gì, cách sửa) }. */
+function geoRowProblems(row) {
+  const out = [], items = geoQty(row).filter(q => !q.head);
+  const at = `${cap(qtyCell(row))}, ${rowPlace(row)}`;
+  for (const q of items.filter(q => !q.key || parseNum(q.qty) === null))
+    out.push({ short: 'Có dòng khối lượng không nhận ra', text: `${at}: không đọc được dòng "${q.name}". `
+      + 'Cách sửa: mỗi chỉ tiêu một dòng dạng "Số mét khoan: 30m", "Số mẫu đất: 15 mẫu (12 nguyên dạng, 3 không nguyên dạng)", '
+      + '"Thí nghiệm SPT: 8 lần", "Thí nghiệm VST: 7 lần"; ngày khoan nhiều hố thì đặt dòng "* Cầu số n" trước khối lượng của từng hố.' });
+  const good = items.filter(q => q.key && parseNum(q.qty) !== null);
+  const holes = drilled(row), groups = new Map();
+  for (const q of good) groups.set(q.bridge || '', [...(groups.get(q.bridge || '') || []), q]);
+  for (const [bridge, list] of groups) {
+    const cand = bridge ? holes.filter(h => h.bridge === bridge) : holes;
+    if (cand.length === 1) continue;
+    const what = list.map(qtyText).join('; ');
+    if (!cand.length) {
+      out.push({ short: bridge ? `Không rõ khối lượng ${bridge} của hố nào` : 'Không rõ khối lượng của hố nào',
+        text: `${at}: có khối lượng${bridge ? ' ' + bridge : ''} (${what}) nhưng ${contentCell(row)} không có dòng `
+          + `"Khoan khảo sát hố khoan …${bridge ? ` (${bridge})` : ''}" hay "Tiếp tục khoan khảo sát hố khoan …"${bridge ? ' của cầu này' : ''}, `
+          + `nên khối lượng này không được tính cho hố nào. Cách sửa: thêm dòng khoan của hố nhận khối lượng này vào ${contentCell(row)}; `
+          + `nếu khối lượng ghi nhầm thì xoá khỏi ${qtyCell(row)}.` });
+    } else if (bridge) {
+      out.push({ short: `Không rõ khối lượng ${bridge} của hố nào`,
+        text: `${at}: nhóm "* ${bridge}" ứng với ${cand.length} hố cùng cầu (${cand.map(h => h.label).join(', ')}) nên không chia được. `
+          + 'Cách sửa: khối lượng hai hố cùng cầu khoan cùng ngày phải sửa tay trong biên bản của từng hố.' });
+    } else {
+      out.push({ short: 'Khoan nhiều hố trong một ngày — chia khối lượng bằng dòng "* Cầu số n"',
+        text: `${at}: trong ngày khoan ${cand.length} hố (${cand.map(h => h.label).join(', ')}) nhưng khối lượng không chia theo cầu. `
+          + `Cách sửa: đặt dòng "* ${cand[0].bridge}" trước khối lượng của hố ${cand[0].label}, tương tự cho các hố còn lại.` });
+    }
+  }
+  for (const q of good.filter(q => q.key === 'samples' && q.nd !== undefined && q.nd + q.knd !== parseNum(q.qty)))
+    out.push({ short: 'Số mẫu không khớp', text: `${at}: "${qtyText(q)}" có ${q.nd} nguyên dạng + ${q.knd} không nguyên dạng = `
+      + `${q.nd + q.knd}, khác tổng ${q.qty}. Cách sửa: sửa lại tổng số mẫu hoặc số từng loại.` });
+  return out;
 }
+const geoRowWarning = row => geoRowProblems(row)[0]?.short || '';
 
 /* Cộng khối lượng khoan của một hố (hole = null: mọi hố) từ đầu lịch đến dòng upto. */
 /* sum.nd/knd: số mẫu nguyên dạng / không nguyên dạng ghi trong Excel; split = mọi dòng mẫu đều ghi rõ. */
+/* sum.land / sum.water: mét khoan trên cạn / dưới nước (dòng khoan ghi "dưới nước").
+   days: mét khoan từng ngày; unsplit: dòng mẫu không ghi rõ loại; doubtful: dòng lịch có lỗi khối lượng. */
 function holeTotals(schedule, key, upto) {
-  const sum = { meters: 0, samples: 0, vst: 0, spt: 0, nd: 0, knd: 0 }, doubtful = [];
+  const sum = { meters: 0, samples: 0, vst: 0, spt: 0, nd: 0, knd: 0, land: 0, water: 0 }, doubtful = [], days = [], unsplit = [];
+  const add = (k, n) => { sum[k] = Math.round((sum[k] + n) * 1e4) / 1e4; };
   let split = true, any = false;
   for (let i = 0; i <= upto; i++) {
-    const holes = drilled(schedule[i]);
+    const row = schedule[i], holes = drilled(row);
     if (key && !holes.some(h => h.key === key)) continue;
-    if (geoRowWarning(schedule[i])) doubtful.push(i + 1);
-    for (const q of geoQty(schedule[i])) {
+    if (geoRowWarning(row)) doubtful.push(i);
+    for (const q of geoQty(row)) {
       const n = parseNum(q.qty);
       if (!q.key || n === null) continue;
-      if (key && qtyHole(q, holes)?.key !== key) continue;   // khối lượng của hố khác, hoặc không chia được
-      sum[q.key] = Math.round((sum[q.key] + n) * 1e4) / 1e4;
+      const hole = qtyHole(q, holes);
+      if (key && hole?.key !== key) continue;   // khối lượng của hố khác, hoặc không chia được
+      add(q.key, n);
+      if (q.key === 'meters') { add(hole?.water ? 'water' : 'land', n); days.push({ i, n }); }
       if (q.key !== 'samples') continue;
       any = true;
-      if (q.nd === undefined || q.nd + q.knd !== n) split = false;
+      if (q.nd === undefined || q.nd + q.knd !== n) { split = false; unsplit.push({ i, q }); }
       else { sum.nd += q.nd; sum.knd += q.knd; }
     }
   }
-  return { sum, doubtful, split: any && split };
+  return { sum, doubtful, days, unsplit, split: any && split };
 }
+
+/* "Khoan xoay … ở trên cạn / dưới nước": theo dòng khoan trong lịch. */
+const placeOf = sum => sum.water && !sum.land ? 'dưới nước' : sum.water ? 'trên cạn và dưới nước' : 'trên cạn';
+const doubtText = (schedule, rows) => `khối lượng ${rows.map(i => rowPlace(schedule[i])).join(', ')} có lỗi (xem mục của ${rows.length > 1 ? 'các ngày' : 'ngày'} đó trong danh sách này)`;
 
 /* ---------- Bảng lấp hố khoan (sheet "Bảng M1-CS2") ---------- */
 const fmtDepth = n => (Math.abs(n * 10 - Math.round(n * 10)) < 1e-9 ? n.toFixed(1) : n.toFixed(2)).replace('.', ',');
@@ -172,11 +215,12 @@ function parseHoleSheet(rows) {
   // Độ sâu ghi dạng chữ ("64.0") cũng nhận như số.
   const num = v => typeof v === 'number' ? v : /^\s*-?\d+(?:[.,]\d+)?\s*$/.test(String(v ?? '')) ? parseFloat(String(v).replace(',', '.')) : null;
   for (const r0 of rows.slice(hi + 1)) {
-    const r = { ...r0 };
+    const r = { ...r0 }, xr = r0['#'];
     for (const k of [c.from, c.to, c.thick]) if (k && num(r[k]) !== null) r[k] = num(r[k]);
     // Một lớp bắt đầu ở dòng có đủ "Từ" và "Đến"; các dòng ngay dưới là phần nối của lớp đó.
     if (typeof r[c.from] === 'number' && typeof r[c.to] === 'number')
-      layers.push({ no: [], from: r[c.from], to: r[c.to], layer: [], material: [], thick: r[c.thick], note: [] });
+      layers.push({ no: [], from: r[c.from], to: r[c.to], layer: [], material: [], thick: r[c.thick], note: [],
+        cells: xr ? { from: c.from + xr, to: c.to + xr, thick: (c.thick || '') + xr } : null });
     const last = layers[layers.length - 1];
     if (!last) continue;
     for (const k of ['no', 'layer', 'material', 'note']) if (text(r[c[k]])) last[k].push(text(r[c[k]]));
@@ -184,6 +228,7 @@ function parseHoleSheet(rows) {
   return layers.map(l => ({
     no: l.no.join('\n'), from: fmtDepth(l.from), to: fmtDepth(l.to), layer: l.layer.join(' '),
     material: l.material.join('\n'), thick: typeof l.thick === 'number' ? fmtDepth(l.thick) : text(l.thick), note: l.note.join(' '),
+    ...(l.cells ? { cells: l.cells } : {}),
   }));
 }
 
@@ -252,48 +297,86 @@ function geoSuggest(data, ref) {
     if (accepted.some(l => /hoàn thành/i.test(nfc(l)))) {
       const { sum, doubtful } = holeTotals(schedule, null, ref.i);
       items = drillItems(sum, 'Khoan xoay bơm rửa để lấy mẫu ở trên cạn. Cấp đất đá I-III');
-      if (doubtful.length) warnings.push(`Khối lượng ở dòng ${doubtful.join(', ')} của lịch cần xem lại.`);
+      if (sum.water) {        // có hố khoan dưới nước: tách mét khoan theo nơi khoan
+        const rows = [['dưới nước', sum.water]];
+        if (sum.land) rows.unshift(['trên cạn', sum.land]);
+        items.splice(0, 1, ...rows.map(([place, n]) => ({ name: `Khoan xoay bơm rửa để lấy mẫu ở ${place}. Cấp đất đá I-III`, unit: 'Mét', qty: fmtDepth(n) })));
+      }
+      if (doubtful.length) warnings.push(`Tổng khối lượng tính cả ${doubtText(schedule, doubtful)}, nên có thể sai. Cách sửa: sửa các ngày đó rồi nhập lại Excel.`);
     }
-    if (subjects.some(s => /địa hình/i.test(s))) warnings.push('Hồ sơ địa chất nhưng nội dung lịch ghi "địa hình" — kiểm tra lại trong Excel.');
+    for (const line of source.filter(l => /địa hình/i.test(nfc(l))))
+      warnings.push(`${cap(contentCell(row))}, ${rowPlace(row)}: ghi "${line}" trong hồ sơ địa chất. Cách sửa: đổi "địa hình" thành "địa chất".`);
     return { ...head, subjects: subjects.join('\n'), group: 'Khảo sát địa chất', items, conclusions: subjects.join('\n') };
   }
 
   const { hole } = ref;
   const base = { ...head, subjects: geoSubject(ref.line) };
-  const { sum, doubtful } = holeTotals(schedule, hole.key, ref.i);
-  if (doubtful.length) warnings.push(`Khối lượng ở dòng ${doubtful.join(', ')} của lịch cần xem lại.`);
-  if (!sum.meters) warnings.push(`Không tìm thấy khối lượng khoan của hố ${hole.label} trong lịch.`);
+  const totals = holeTotals(schedule, hole.key, ref.i), { sum, doubtful } = totals;
+  if (doubtful.length) warnings.push(`Ngày khoan hố ${hole.label}: ${doubtText(schedule, doubtful)}, nên số của hố này có thể thiếu.`);
+  if (!sum.meters) warnings.push(`Không tìm thấy mét khoan của hố ${hole.label} trong lịch tính đến ${rowPlace(row)}. `
+    + `Cách sửa: kiểm tra các ngày khoan có dòng "Khoan khảo sát hố khoan ${hole.label}" và khối lượng "Số mét khoan" đi kèm (nếu ngày đó khoan nhiều hố thì dưới đúng dòng "* ${hole.bridge}").`);
 
   if (ref.type === 'LMVL') {
     // Excel ghi rõ "(12 nguyên dạng, 3 không nguyên dạng)" ở mọi dòng mẫu của hố thì lấy theo đó.
     // Không thì: nguyên dạng = số lần VST, không nguyên dạng = số lần SPT (người dùng chốt, sửa tay được).
-    const { split } = holeTotals(schedule, hole.key, ref.i);
+    const { split, unsplit } = totals;
     let nd = sum.vst, knd = sum.spt;
     if (split) { nd = sum.nd; knd = sum.knd; }
-    else if (sum.vst + sum.spt !== sum.samples)
-      warnings.push(`Số mẫu (${sum.samples}) khác VST + SPT (${sum.vst} + ${sum.spt}) — kiểm tra cột mẫu nguyên dạng / không nguyên dạng.`);
-    if (!split && sum.nd + sum.knd > 0)
-      warnings.push(`Có dòng mẫu của hố ${hole.label} không ghi rõ nguyên dạng / không nguyên dạng: đang tính nguyên dạng = VST, không nguyên dạng = SPT.`);
+    else if (sum.nd + sum.knd > 0 || sum.vst + sum.spt !== sum.samples) {
+      // Cả hố không ghi loại mẫu và VST + SPT = số mẫu: đúng quy tắc đã chốt, không cần nhắc.
+      const where = unsplit.map(({ i, q }) => `${qtyCell(schedule[i])} (${ddmm(schedule[i].date)}: "${qtyText(q)}")`).join(', ');
+      warnings.push(`Số mẫu hố ${hole.label} chưa ghi rõ loại ở ${where}, nên biên bản đang tạm tính nguyên dạng = số lần VST (${sum.vst}), `
+        + `không nguyên dạng = số lần SPT (${sum.spt})${sum.vst + sum.spt !== sum.samples ? `, cộng lại ${sum.vst + sum.spt} khác tổng ${sum.samples} mẫu` : ''}. `
+        + 'Cách sửa: ghi dạng "8 mẫu (7 nguyên dạng, 1 không nguyên dạng)" ở các ô đó, hoặc sửa số mẫu trong biên bản.');
+    }
     return { ...base, samples: [{ hole: cap(hole.label), nd: String(nd), knd: String(knd), total: String(sum.samples) }] };
   }
   if (ref.type === 'NTTP') {
-    const depth = `Khoan xoay bơm rửa để lấy mẫu ở trên cạn. Độ sâu hố khoan từ 0,0m đến ${fmtDepth(sum.meters)}m. Cấp đất đá I-III`;
+    const depth = `Khoan xoay bơm rửa để lấy mẫu ở ${placeOf(sum)}. Độ sâu hố khoan từ 0,0m đến ${fmtDepth(sum.meters)}m. Cấp đất đá I-III`;
     return {
       ...base, hangMuc: hole.bridge, group: `Khảo sát địa chất hố khoan ${hole.label}`,
       items: drillItems(sum, depth), conclusions: `Khảo sát địa chất hố khoan ${hole.label}`,
     };
   }
   const layers = structuredClone(holes[hole.key] || []);
-  if (!layers.length) warnings.push(`Không có sheet "Bảng ${hole.key}" trong Excel — nhập bảng lấp bằng tay.`);
-  for (const l of layers) {
+  const sheet = `Sheet "Bảng ${hole.key}"`, cell = (l, k) => l.cells?.[k] ? `ô ${l.cells[k]}` : `lớp ${l.from} → ${l.to}`;
+  if (!layers.length) warnings.push(`Không có ${sheet.toLowerCase()} trong Excel (hoặc sheet không có dòng tiêu đề "Lần thứ", "Độ sâu"). `
+    + `Cách sửa: thêm sheet tên đúng "Bảng ${hole.key}" theo bố cục bảng lấp, hoặc nhập bảng lấp bằng tay trong biên bản này.`);
+  const quoted = /["“]\s*bảng\s+([A-ZĐ]+\d+\s*-\s*CS\s*\d+)\s*["”]/i.exec(nfc(ref.line));
+  if (quoted && quoted[1].replace(/\s/g, '').toUpperCase() !== hole.key)
+    warnings.push(`${cap(contentCell(row))}, ${rowPlace(row)}: ghi "Bảng ${quoted[1]}" cho hố ${hole.label}; biên bản lấy theo sheet "Bảng ${hole.key}". `
+      + `Cách sửa: đổi chữ trong ô thành "Bảng ${hole.key}".`);
+  layers.forEach((l, k) => {
     const from = parseNum(l.from), to = parseNum(l.to), thick = parseNum(l.thick);
     if (from !== null && to !== null && thick !== null && Math.abs(Math.abs(to - from) - thick) > 0.001)
-      warnings.push(`Bảng ${hole.key}: lớp từ ${l.from} đến ${l.to} ghi bề dày ${l.thick}, tính ra ${fmtDepth(Math.abs(to - from))}.`);
-  }
+      warnings.push(`${sheet}, ${cell(l, 'thick')}: lớp ${l.from} → ${l.to} ghi bề dày ${l.thick} m, nhưng khoảng này dày ${fmtDepth(Math.abs(to - from))} m. `
+        + `Cách sửa: sửa ${cell(l, 'thick')} thành ${fmtDepth(Math.abs(to - from))} (hoặc sửa độ sâu nếu bề dày đúng).`);
+    const next = layers[k + 1];
+    if (next && to !== null && parseNum(next.from) !== null && Math.abs(to - parseNum(next.from)) > 0.001)
+      warnings.push(`${sheet}: lớp trên kết thúc ở ${l.to} (${cell(l, 'to')}) nhưng lớp dưới bắt đầu ở ${next.from} (${cell(next, 'from')}). `
+        + 'Cách sửa: hai ô này phải bằng nhau.');
+  });
   const top = layers.length ? parseNum(layers[0].from) : null;
-  if (top !== null && sum.meters && Math.abs(Math.abs(top) - sum.meters) > 0.001)
-    warnings.push(`Bảng lấp bắt đầu ở ${layers[0].from} m nhưng tổng mét khoan là ${fmtDepth(sum.meters)} m.`);
+  if (top !== null && sum.meters && Math.abs(Math.abs(top) - sum.meters) > 0.001) {
+    const days = totals.days.map(d => `${ddmm(schedule[d.i].date)}: ${fmtDepth(d.n)} m`).join('; ');
+    warnings.push(`${sheet} bắt đầu ở ${layers[0].from} m (${cell(layers[0], 'from')}) nhưng lịch chỉ ghi ${fmtDepth(sum.meters)} m khoan cho hố ${hole.label}`
+      + `${days ? ` (${days})` : ''}. Cách sửa: nếu hố sâu ${fmtDepth(Math.abs(top))} m thì bổ sung ngày khoan hoặc mét khoan còn thiếu trong lịch; `
+      + 'nếu lịch đúng thì sửa độ sâu trong bảng lấp.');
+  }
   return { ...base, hangMuc: hole.bridge, holeLabel: hole.label, time: '', fillDate: row.date, layers };
+}
+
+/* Hố có ngày khoan nhưng không có biên bản nghiệm thu nào. */
+function geoHoleProblems(schedule, refs) {
+  const done = new Set(refs.filter(r => r.hole).map(r => r.hole.key)), seen = new Map();
+  schedule.forEach(row => drilled(row).forEach(h => {
+    if (!done.has(h.key)) seen.set(h.key, { hole: h, rows: [...(seen.get(h.key)?.rows || []), row] });
+  }));
+  return [...seen.values()].map(({ hole, rows }) => ({
+    where: `Hố ${hole.label}`,
+    text: `Hố ${hole.label} khoan ${rows.map(r => ddmm(r.date)).join(', ')} nhưng không có biên bản nghiệm thu. Cách sửa: ở ngày nghiệm thu, `
+      + `thêm các dòng "Nghiệm thu … hố khoan ${hole.label} …" vào cột nội dung và đánh dấu cột N.THU.`,
+  }));
 }
 
 /* ---------- Thế vào mẫu ---------- */
