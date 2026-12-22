@@ -1,6 +1,7 @@
 /* Khảo sát địa chất: suy ra biên bản theo hố khoan từ lịch và bảng lấp hố khoan, rồi thế vào mẫu.
    Một ngày nghiệm thu hố khoan tách thành 3 biên bản: lấy mẫu (LMVL), thành phần công tác (NTTP),
-   lấp lỗ khoan (NTLLK). Ngày nghiệm thu khác dùng biên bản chung (NT) theo bố cục địa hình. */
+   lấp lỗ khoan (NTLLK). Biên bản chung (NT) có 7 loại, xem geo-nt.js; dòng nghiệm thu không nhận ra loại
+   thì dùng bố cục địa hình. */
 'use strict';
 
 const GEO_TYPES = {
@@ -11,6 +12,20 @@ const GEO_TYPES = {
 };
 
 const nfc = s => String(s ?? '').normalize('NFC');
+
+/* Chữ viết tắt, gõ sai được viết đủ trong hồ sơ xuất. Chỉ đụng tới chữ, không đụng số liệu; lịch và Excel giữ nguyên. */
+const PLAIN_WORDS = [
+  [/½\s*cứng/gi, 'nửa cứng'], [/(?<!\p{L})kc\s*chặ[ct](?!\p{L})/giu, 'kết cấu chặt'], [/bentonic(?!\p{L})/giu, 'Bentonite'],
+  [/thí nghiêm/g, 'thí nghiệm'], [/phòng TN(?!\p{L})/gu, 'phòng thí nghiệm'],
+];
+const plainText = s => PLAIN_WORDS.reduce((out, [re, to]) => out.replace(re, to), nfc(s));
+function plainWordNotes(schedule, holes) {
+  const all = nfc([...schedule.map(r => r.content), ...Object.values(holes).flat().flatMap(l => [l.layer, l.material])].join('\n'));
+  return PLAIN_WORDS.map(([re, to]) => { const hit = all.match(re); return hit && `"${hit[0]}" → "${to}" (${hit.length} chỗ)`; }).filter(Boolean);
+}
+
+/* Đội khoan phụ trách một cầu, theo sheet "Nhân sự". */
+const teamOf = (teams, bridge) => (teams || []).find(t => bridgeNums(t.bridges).includes(bridgeNums(bridge)[0]));
 
 /* Vị trí của dòng lịch trong Excel, để cảnh báo chỉ đúng ô. Dòng thêm trên web không có vị trí. */
 const ddmm = iso => iso ? dmy(iso).slice(0, 5) : 'chưa có ngày';
@@ -23,11 +38,12 @@ const qtyText = q => `${q.name}: ${q.qty}${q.unit ? ' ' + q.unit : ''}${q.note ?
 /* "hố khoan mố M1 (Cầu số 2)" -> [{ key: 'M1-CS2', label: 'mố M1 (Cầu số 2)', bridge: 'Cầu số 2' }].
    Một câu có thể ghi nhiều hố: "hố khoan mố M2 (Cầu số 1), M1 (Cầu số 2)". Hố không ghi mố/trụ thì
    suy theo mã (M: mố, T: trụ). */
+const HOLE_RE = /(mố|trụ)?\s*(?<!\p{L})([A-ZĐ]+\d+)\s*\(\s*cầu\s*số\s*(\d+)\s*\)/giu;
 function holesOf(text) {
   const s = nfc(text), at = s.search(/hố khoan/i);
   if (at < 0) return [];
-  const found = [], re = /(mố|trụ)?\s*\b([A-ZĐ]+\d+)\s*\(\s*cầu\s*số\s*(\d+)\s*\)/gi;
-  for (const m of s.slice(at).matchAll(re)) {
+  const found = [];
+  for (const m of s.slice(at).matchAll(HOLE_RE)) {
     const code = m[2].toUpperCase(), bridge = `Cầu số ${m[3]}`;
     const kind = m[1] ? m[1].toLowerCase() : code[0] === 'M' ? 'mố' : code[0] === 'T' ? 'trụ' : '';
     found.push({ key: `${code}-CS${m[3]}`, label: `${kind ? kind + ' ' : ''}${code} (${bridge})`, bridge });
@@ -85,24 +101,53 @@ function qtyHole(q, holes) {
 
 /* Nhật ký: các dòng công việc, rồi mỗi chỉ tiêu khối lượng thành một dòng riêng.
    Dòng nhóm "* Cầu số n" ghi rõ hố khoan của nhóm. */
-function geoDayItems(row) {
+function geoDayItems(row, teams) {
   const holes = drilled(row);
   return [
-    ...lines(row.content).map(name => ({ name, unit: '', qty: '' })),
+    ...diaryLines(row, teams).map(name => ({ name, unit: '', qty: '' })),
     ...geoQty(row).map(q => {
       if (q.head) {
         const hole = qtyHole(q, holes);
-        return { name: hole ? `Hố khoan ${hole.label}:` : `${q.bridge}:`, unit: '', qty: '' };
+        return { name: hole ? `Hố khoan ${hole.label}:` : `${q.bridge}:`, unit: '', qty: '', bold: true };
       }
       return { name: q.note ? `${q.name} (${q.note})` : q.name, unit: q.unit, qty: q.qty };
     }),
   ];
 }
 
+/* Dòng công việc trong nhật ký: bỏ dòng chỉ để tạo biên bản, tách câu khoan nhiều hố, ghi tên đội, gộp hai dòng
+   nghiệm thu cùng một hố (lấy mẫu, chiều dài khoan) và bỏ phần liệt kê sau dấu hai chấm. */
+function diaryLines(row, teams) {
+  const out = [];
+  for (const raw of lines(row.content)) {
+    if (RECORD_ONLY.test(nfc(raw))) continue;
+    const line = plainText(raw).replace(/\s*\(biên bản\)/i, '');
+    const holes = holesOf(line);
+    if (isAccept(line) && holes.length) {
+      const short = line.split(':')[0].trim();
+      if (!out.includes(short)) out.push(short);
+      continue;
+    }
+    if (!holes.length || !/khoan khảo sát hố khoan/i.test(line)) { out.push(line); continue; }
+    const list = [...line.matchAll(HOLE_RE)].filter(m => m.index >= line.search(/hố khoan/i));
+    const before = line.slice(0, list[0].index), after = line.slice(list.at(-1).index + list.at(-1)[0].length);
+    for (const hole of holes) {
+      const text = `${before.trimEnd()} ${hole.label}${after}`, team = teamOf(teams, hole.bridge);
+      out.push(team ? `${team.no} ${text.charAt(0).toLowerCase()}${text.slice(1)}` : text);
+    }
+  }
+  return out;
+}
+
 /* Nhật ký ngày khoan dài quá một trang: từ mục III đến chữ ký đi liền nhau, không bỏ tiêu đề ở cuối trang. */
-function fillGeoDiaryXml(doc, row) {
-  fillDiaryXml(doc, row, geoDayItems(row));
+function fillGeoDiaryXml(doc, row, teams) {
+  const items = geoDayItems(row, teams);
+  fillDiaryXml(doc, row, items);
   const body = doc.getElementsByTagNameNS(W, 'body')[0];
+  const work = kids(kids(body, 'tbl').find(t => textOf(t).includes('Nội dung công việc')), 'tr');
+  setFlag(work[0], 'trPr', 'tblHeader');               // bảng sang trang thì lặp lại tiêu đề
+  work.forEach(tr => setFlag(tr, 'trPr', 'cantSplit'));
+  items.forEach((it, i) => { if (it.bold) [...work[i + 1].getElementsByTagNameNS(W, 'r')].forEach(boldRun); });
   const nodes = [...body.children];
   const from = nodes.findIndex(n => n.localName === 'p' && /CÁC VẤN ĐỀ/i.test(textOf(n)));
   const sign = nodes.indexOf(kids(body, 'tbl').pop());
@@ -115,6 +160,13 @@ function fillGeoDiaryXml(doc, row) {
   }
 }
 fillGeoDiaryXml.kind = 'nk';
+
+function boldRun(r) {
+  const pr = kid(r, 'rPr') || r.insertBefore(r.ownerDocument.createElementNS(W, 'w:rPr'), r.firstChild);
+  if (kid(pr, 'b')) pr.removeChild(kid(pr, 'b'));
+  const before = kid(pr, 'rFonts') || kid(pr, 'rStyle');       // lược đồ OOXML: b đứng sau rStyle, rFonts
+  pr.insertBefore(r.ownerDocument.createElementNS(W, 'w:b'), before ? before.nextSibling : pr.firstChild);
+}
 
 /* Các hố được khoan trong ngày (không tính dòng nghiệm thu). */
 function drilled(row) {
@@ -267,14 +319,15 @@ function geoRefs(schedule) {
   const refs = [], count = {};
   schedule.forEach((row, i) => {
     if (!row.nt || !row.date) return;
-    const accepted = lines(row.content).filter(isAccept);
-    const own = new Map();
+    const all = recordLines(row), accepted = all.filter(isAccept);
+    const own = new Map(), kinds = Object.keys(NT_KINDS).filter(k => all.some(l => ntKind(l) === k));
     for (const line of accepted) {
       const type = geoType(line), hole = holeOf(line);
       if (type !== 'NT') own.set(`${row.id}|${type}|${hole.key}`, { type, hole, line });
     }
     const list = [...own].map(([key, ref]) => ({ key, i, ...ref }));
-    if (!list.length || accepted.some(l => geoType(l) === 'NT')) list.push({ key: `${row.id}|NT`, i, type: 'NT' });
+    for (const kind of kinds) list.push({ key: `${row.id}|NT|${kind}`, i, type: 'NT', kind });
+    if (!list.length || accepted.some(l => geoType(l) === 'NT' && !ntKind(l))) list.push({ key: `${row.id}|NT`, i, type: 'NT' });
     for (const ref of list) {
       count[ref.type] = (count[ref.type] || 0) + 1;
       refs.push({ ...ref, number: String(count[ref.type]).padStart(2, '0') });
@@ -283,7 +336,8 @@ function geoRefs(schedule) {
   return refs;
 }
 
-const geoSubject = line => cap(nfc(line).replace(/^nghiệm thu\s+/i, '').replace(/\s*:\s*["“][^"”]*["”]\s*\.?\s*$/, '').replace(/[.;]+$/, '').trim());
+const geoSubject = (line, type) => cap(plainText(line).replace(/^nghiệm thu\s+/i, '').split(':')[0].replace(/[.;]+$/, '').trim())
+  + (type === 'LMVL' ? ': lấy mẫu vật liệu.' : type === 'NTTP' || type === 'NTLLK' ? '.' : '');
 
 /* kinds = { nd, knd }: thêm hai dòng con mẫu nguyên dạng / không nguyên dạng dưới dòng số mẫu. */
 function drillItems(sum, depthName, kinds) {
@@ -300,14 +354,15 @@ function drillItems(sum, depthName, kinds) {
   return items;
 }
 
-/* Nội dung đề xuất cho một biên bản. data = { schedule, holes }. */
+/* Nội dung đề xuất cho một biên bản. data = { schedule, holes, sheets, info }. */
 function geoSuggest(data, ref) {
-  const { schedule, holes = {} } = data;
+  const { schedule, holes = {}, sheets = {} } = data;
   const row = schedule[ref.i], warnings = [];
   const head = { number: ref.number, numberEdited: false, date: row.date, start: row.date, end: row.date, warnings };
 
+  if (ref.kind) return ntSuggest(data, ref, head);
   if (ref.type === 'NT') {
-    const accepted = lines(row.content).filter(l => isAccept(l) && geoType(l) === 'NT');
+    const accepted = recordLines(row).filter(l => isAccept(l) && geoType(l) === 'NT' && !ntKind(l));
     const checks = lines(row.content).filter(l => /^kiểm tra/i.test(nfc(l)));
     const source = accepted.length ? accepted : checks.length ? checks : lines(row.content);
     const subjects = source.map(l => cap(baseName(l.replace(/\s*\(biên bản\)/i, ''))));
@@ -332,7 +387,7 @@ function geoSuggest(data, ref) {
   }
 
   const { hole } = ref;
-  const base = { ...head, subjects: geoSubject(ref.line) };
+  const base = { ...head, subjects: geoSubject(ref.line, ref.type) };
   const totals = holeTotals(schedule, hole.key, ref.i), { sum, doubtful } = totals;
   if (doubtful.length) warnings.push(`Ngày khoan hố ${hole.label}: ${doubtText(schedule, doubtful)}, nên số của hố này có thể thiếu.`);
   if (!sum.meters) warnings.push(`Không tìm thấy mét khoan của hố ${hole.label} trong lịch tính đến ${rowPlace(row)}. `
@@ -355,11 +410,11 @@ function geoSuggest(data, ref) {
   if (ref.type === 'NTTP') {
     const depth = `Khoan xoay bơm rửa để lấy mẫu ở ${placeOf(sum)}. Độ sâu hố khoan từ 0,0m đến ${fmtDepth(sum.meters)}m. Cấp đất đá I-III`;
     return {
-      ...base, hangMuc: hole.bridge, group: `Khảo sát địa chất hố khoan ${hole.label}`,
+      ...base, hangMuc: hole.bridge, group: '',
       items: drillItems(sum, depth, sampleKinds(totals)), conclusions: `Khảo sát địa chất hố khoan ${hole.label}`,
     };
   }
-  const layers = structuredClone(holes[hole.key] || []);
+  const layers = structuredClone(holes[hole.key] || []).map((l, k) => ({ ...l, no: String(k + 1), layer: plainText(l.layer), material: plainText(l.material) }));
   const sheet = `Sheet "Bảng ${hole.key}"`, cell = (l, k) => l.cells?.[k] ? `ô ${l.cells[k]}` : `lớp ${l.from} → ${l.to}`;
   if (!layers.length) warnings.push(`Không có ${sheet.toLowerCase()} trong Excel (hoặc sheet không có dòng tiêu đề "Lần thứ", "Độ sâu"). `
     + `Cách sửa: thêm sheet tên đúng "Bảng ${hole.key}" theo bố cục bảng lấp, hoặc nhập bảng lấp bằng tay trong biên bản này.`);
@@ -384,7 +439,7 @@ function geoSuggest(data, ref) {
       + `${days ? ` (${days})` : ''}. Cách sửa: nếu hố sâu ${fmtDepth(Math.abs(top))} m thì bổ sung ngày khoan hoặc mét khoan còn thiếu trong lịch; `
       + 'nếu lịch đúng thì sửa độ sâu trong bảng lấp.');
   }
-  return { ...base, hangMuc: hole.bridge, holeLabel: hole.label, time: '', fillDate: row.date, layers };
+  return { ...base, hangMuc: hole.bridge, holeLabel: hole.label, time: sheets.times?.[hole.key] || '', fillDate: row.date, layers };
 }
 
 /* Hố có ngày khoan nhưng không có biên bản nghiệm thu nào. */
@@ -403,8 +458,9 @@ function geoHoleProblems(schedule, refs) {
 /* ---------- Thế vào mẫu ---------- */
 const isPageBreak = el => [...el.getElementsByTagNameNS(W, 'br')].some(b => b.getAttributeNS(W, 'type') === 'page');
 
-/* File mẫu địa chất chứa nhiều biên bản cách nhau bằng ngắt trang: chỉ giữ biên bản có số /<đuôi>. */
-function keepBlock(doc, suffix) {
+/* File mẫu địa chất chứa nhiều biên bản cách nhau bằng ngắt trang: chỉ giữ biên bản có số /<đuôi>
+   (và có tên title, khi nhiều biên bản cùng đuôi). */
+function keepBlock(doc, suffix, title = '') {
   const body = doc.getElementsByTagNameNS(W, 'body')[0];
   const blocks = [[]], breaks = [];
   for (const node of [...body.children]) {
@@ -413,7 +469,8 @@ function keepBlock(doc, suffix) {
     blocks[blocks.length - 1].push(node);
   }
   const re = new RegExp('/\\s*' + suffix + '(?![A-Z])');
-  const keep = need(blocks.find(b => b.some(node => re.test(textOf(node)))), 'biên bản số …/' + suffix);
+  const keep = need(blocks.find(b => b.some(node => re.test(textOf(node)))
+    && (!title || b.some(node => node.localName === 'p' && textOf(node).includes(title)))), `biên bản số …/${suffix} ${title}`.trim());
   [...breaks, ...blocks.filter(b => b !== keep).flat()].forEach(node => body.removeChild(node));
   return body;
 }
@@ -477,7 +534,7 @@ function fillBackfillXml(doc, rec) {
     replaceAcross(tNodes(done), tail, doneText);
   }
   if (!textOf(done).includes(doneText)) fillPara(done, doneText);   // mẫu gõ kiểu khác: thế như cũ
-  const concl = need(kids(body, 'p').find(p => textOf(p).includes('Chấp nhận nghiệm thu') && hlRuns(p).length), 'phần kết luận');
+  const concl = need(kids(body, 'p').find(p => /Chấp (nhận|thuận) nghiệm thu/.test(textOf(p)) && hlRuns(p).length), 'phần kết luận');
   fillPara(concl, rec.holeLabel);
 
   const table = findTable(body, 'Vật liệu lấp');

@@ -188,7 +188,7 @@ function workbookBlob(sheets) {
 }
 
 /* Lịch (và bảng lấp hố khoan) theo đúng bố cục mà "Nhập Excel" đọc được. Dòng chưa có ngày bị bỏ. */
-function scheduleWorkbook(schedule, holes = {}) {
+function scheduleWorkbook(schedule, holes = {}, data = {}) {
   const dated = schedule.filter(r => r.date);
   const head = v => ({ v, s: 1 }), text = v => ({ v, s: 2 }), mid = v => ({ v, s: 3 });
   const rows = [
@@ -205,12 +205,12 @@ function scheduleWorkbook(schedule, holes = {}) {
       name: `Bảng ${key}`.slice(0, 31),
       widths: [3, 9, 9, 9, 60, 18, 14, 14],
       rows: [
-        [],
+        data.times?.[key] ? [null, { v: 'Giờ lấp' }, { v: data.times[key] }] : [],
         [null, ...['Lần thứ', 'Độ sâu (m)', '', 'Địa tầng (lớp)', 'Vật liệu lấp', 'Bề dày lấp (m)', 'Ghi chú'].map(head)],
         [null, ...['', 'Từ', 'Đến', '', '', '', ''].map(head)],
         ...layers.map(l => [null, mid(l.no), mid(num(l.from)), mid(num(l.to)), text(l.layer), text(l.material), mid(num(l.thick)), text(l.note)]),
       ],
     });
   }
-  return workbookBlob(sheets);
+  return workbookBlob([...sheets, ...dataSheetRows(data)]);
 }

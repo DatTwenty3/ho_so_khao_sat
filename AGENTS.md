@@ -40,11 +40,12 @@ src/index.html   HTML + CSS + bộ icon SVG; có 3 dấu chèn /*__ASSETS__*/ /*
 src/core.js      ZIP, đọc xlsx, suy ra hồ sơ, thế dữ liệu vào docx (≈455 dòng)
 src/info.js      "Thông tin chung": đọc từ mẫu và thế lại theo nhãn đứng trước (≈160 dòng)
 src/geo.js       Địa chất: hố khoan, bảng lấp, danh sách biên bản, thế vào mẫu địa chất (≈320 dòng)
+src/geo-nt.js    Địa chất: 7 biên bản chung (NT) và 5 sheet dữ liệu đi kèm lịch (≈480 dòng)
 src/extra.js     Bìa và trang thông tin chung theo "Thông tin chung", tổng hợp khối lượng, ghi xlsx (≈230 dòng)
 src/app.js       Giao diện, trạng thái, lưu trữ, sự kiện (≈1100 dòng)
 build.py         Ghép src/ + mẫu (base64) thành HTML đơn
 mau/             Mẫu và lịch GIẢ (commit): nhat-ky.docx, bien-ban-nghiem-thu.docx, lich-mau.xlsx,
-                 dc-{nhat-ky,bien-ban,bia,thong-tin-chung}.docx, lich-mau-dia-chat.xlsx
+                 dc-{nhat-ky,bien-ban,bien-ban-nt,bia,thong-tin-chung}.docx, lich-mau-dia-chat.xlsx
 index.html       Bản công khai (sinh ra, commit)
 ho-so-khao-sat.html  Bản dùng trên máy (sinh ra, bị ignore)
 Mo-web.bat       Build rồi mở server http://127.0.0.1:8765
@@ -90,12 +91,12 @@ python build.py "..\du an 911"
 ```
 
 ```powershell
-node --check src/core.js; node --check src/info.js; node --check src/geo.js; node --check src/extra.js; node --check src/app.js
+node --check src/core.js; node --check src/info.js; node --check src/geo.js; node --check src/geo-nt.js; node --check src/extra.js; node --check src/app.js
 ```
 
 - `build.py` chỉ dùng thư viện chuẩn. Luôn tạo `index.html`; tạo thêm `ho-so-khao-sat.html` khi dự án có đủ
   6 mẫu trong `Mẫu web/` và hai lịch thật. Không truyền thư mục dự án thì lấy thư mục duy nhất cạnh repo có
-  `Mẫu web`; có nhiều dự án thì phải chỉ rõ (kéo thả thư mục dự án lên `Mo-web.bat`). Thiếu file thì in ra
+  `Mẫu web`; có nhiều dự án thì dùng lại dự án của lần đóng gói trước, chưa có thì phải chỉ rõ (kéo thả thư mục dự án lên `Mo-web.bat`). Thiếu file thì in ra
   danh sách và giữ nguyên bản cũ.
 - `Mo-web.bat`: nếu cổng 8765 đang được nghe thì chỉ mở trình duyệt, **không build lại** (trừ khi kéo thả
   thư mục dự án lên). Muốn nhận mã
@@ -106,7 +107,7 @@ node --check src/core.js; node --check src/info.js; node --check src/geo.js; nod
 
 ## 5. Kiến trúc
 
-Năm file JS **không phải module**: được ghép vào hai thẻ `<script>` (`core.js` + `info.js` + `geo.js` + `extra.js`,
+Sáu file JS **không phải module**: được ghép vào hai thẻ `<script>` (`core.js` + `info.js` + `geo.js` + `geo-nt.js` + `extra.js`,
 rồi `app.js`)
 và dùng chung biến toàn cục. Tên hàm phải không trùng. `build.py` thay mỗi dấu chèn đúng một lần.
 
@@ -157,6 +158,7 @@ state = {
   schedule: [{ id: 'mã riêng', nt: bool, nk: bool, date: 'YYYY-MM-DD', content: '- …\n- …', qty: '30 điểm\n…' }],
   edits:    { [id dòng]: biênBảnSửaTay },   // địa chất: 'id|loại|hố'
   conflicts: { [khoá biên bản]: ['layers', …] },  // ô mà cả người dùng lẫn Excel mới cùng đổi
+  sheets:   { teams, machines, lab, points, works, times },  // địa chất: 5 sheet dữ liệu + giờ lấp theo hố; có thể thiếu
   info:     { /* chỉ những trường khác mẫu */ },
   convert: true,        // quy đổi m→100m, ha→100ha
   noHighlight: true,
@@ -313,13 +315,30 @@ III đến chữ ký đặt `keepNext`.
 **Biên bản** (người dùng đã chốt):
 - Dòng nghiệm thu có hố khoan tách theo từng dòng `Nghiệm thu …`: chứa `lấp` → `NTLLK`; `chiều dài khoan` →
   `NTTP`; `mẫu` → `LMVL`.
-- Ngày N.THU khác (kiểm tra, hoàn thành) → `NT`, dùng **mẫu biên bản địa hình** (`MODES.dh.builtin.bb`) với toàn
+- Ngày N.THU khác nhận ra loại (`ntKind`) → một trong 7 biên bản `NT_KINDS` (xem dưới). Không nhận ra → `NT` chung, dùng **mẫu biên bản địa hình** (`MODES.dh.builtin.bb`) với toàn
   bộ thông tin chung đọc từ mẫu địa chất; đổi "Nhật ký khảo sát địa hình" thành "địa chất". Đối tượng là các
   dòng `Kiểm tra…`; "hoàn thành" thì cộng dồn mọi hố.
 - Số đánh **riêng theo từng loại**.
 - Mẫu **nguyên dạng = số lần VST**, **không nguyên dạng = số lần SPT**; cảnh báo nếu tổng khác số mẫu.
-- Giờ lấp hố không có trong dữ liệu: để trống thì in `…… giờ …… phút`.
+- Giờ lấp hố lấy từ ô `Giờ lấp` của sheet bảng lấp; không có mà để trống thì in `…… giờ …… phút`.
 - Cảnh báo bảng lấp: bề dày khác `Đến − Từ`; độ sâu khác tổng mét khoan.
+
+**Bảy biên bản chung** (`geo-nt.js`, khoá `<id>|NT|<loại>`, đánh số chung `/NT` liên tục): `NS` nhân sự máy móc, `PTN` phòng thí
+nghiệm, `TD` tọa độ, `HT` hoàn thành ngoài hiện trường, `BG` bàn giao mẫu, `TN` thí nghiệm trong phòng, `KL` khối lượng hoàn
+thành. Thứ tự này cũng là thứ tự trong một ngày. Dòng lịch `- Biên bản: …` chỉ tạo biên bản, không ghi vào nhật ký. Mẫu
+`mau/dc-bien-ban-nt.docx` (7 khối, nhận bằng tiêu đề) dùng cho mọi dự án vì toàn bộ thông tin chung được thế vào; dự án có thể
+đặt bản riêng trong `Mẫu web/`. Cột bảng khai báo một chỗ ở `NT_TABLES` (trang sửa và hàm điền dùng chung).
+
+**Sheet dữ liệu** (tên sheet cố định, bố cục như `mau/lich-mau-dia-chat.xlsx`): `Nhân sự`, `Máy móc`, `Phòng TN`, `Tọa độ`,
+`Khối lượng HĐ`. Cột "Lấy từ lịch" nhận `Khoan trên cạn 0-60m`, `Khoan dưới nước 0-100m`, `Thuyền` (số ngày khoan dưới nước), `SPT`,
+`VST`; cột "Thực hiện" có số thì lấy số đó và cảnh báo nếu lệch lịch. Nghiệm thu = số nhỏ hơn giữa hợp đồng và thực hiện. Sheet
+`Bảng <khoá>` có thể ghi ô `Giờ lấp` ở dòng trên cùng. Thiếu sheet thì bảng trống kèm cảnh báo, không tự điền.
+
+**Nhật ký địa chất.** `diaryLines`: tách câu khoan nhiều hố, ghi "Đội n" theo sheet `Nhân sự`, gộp hai dòng nghiệm thu cùng hố.
+Sau ngày khoan cuối (`labFrom`) dùng nhân lực, thiết bị phòng thí nghiệm. `PLAIN_WORDS` viết đủ chữ tắt khi xuất, không sửa lịch.
+
+**Xuất 4 phần** (`buildParts`): bìa, thông tin chung, biên bản gộp, nhật ký gộp. Dự án không có mẫu và lịch địa hình thì
+`ASSETS.only = 'dc'`, trang ẩn nút chuyển loại.
 
 **Trên cạn / dưới nước.** Dòng khoan có chữ `dưới nước` thì hố đó khoan dưới nước (`drilled` gắn `water`). Biên bản
 `NTTP` ghi "… lấy mẫu ở dưới nước"; biên bản hoàn thành tách mét khoan thành hai dòng trên cạn / dưới nước khi có cả hai.
@@ -366,8 +385,8 @@ Khi đổi nhiều chỗ, viết một kịch bản chạy trong trang (qua serv
 Lịch mẫu giả: 12 ngày → 12 nhật ký, 6 biên bản; biên bản số 06 cộng dồn `40 điểm`, `7,5 km`,
 `0,225 100ha`, `60,00 100m`.
 
-Lịch mẫu địa chất: 7 ngày, 2 hố → zip 17 file (7 nhật ký, 8 biên bản, bìa, thông tin chung); `NT 02` cộng
-dồn `45,0 / 23 / 16 SPT / 7 VST`. Đoạn mã trên chạy được cho địa chất (bỏ 2 file chép nguyên vẫn không lỗi).
+Lịch mẫu địa chất: 7 ngày, 2 hố → zip 22 file (7 nhật ký, 13 biên bản, bìa, thông tin chung); `HT`
+cộng dồn `45 m / 23 mẫu / 16 SPT / 7 VST`, `KL` nghiệm thu SPT 15 (hợp đồng 15, thực hiện 16). Đoạn mã trên chạy được cho địa chất (bỏ 2 file chép nguyên vẫn không lỗi).
 Sau khi sửa phần chung, so `word/document.xml` của bộ địa hình trước và sau: phải giống hệt nếu không cố ý đổi.
 
 Lưu ý khi thử: hộp `confirm()` hiện ra nếu phiên trước có dữ liệu tự sửa; `localStorage` theo từng cổng,

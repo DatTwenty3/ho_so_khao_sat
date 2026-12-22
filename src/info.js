@@ -51,7 +51,9 @@ function signatureParas(body) {
   for (const tc of row ? kids(row, 'tc') : []) {
     const ps = kids(tc, 'p').filter(p => textOf(p).trim());
     if (ps.length < 2) continue;
-    const role = ps.slice(0, -1).map(textOf).join(' ');
+    const role = ps.slice(0, -1).map(textOf).join(' ').trim();
+    // Biên bản khối lượng do giám đốc ký, biên bản bàn giao có thêm phòng thí nghiệm: không phải người ký thường.
+    if (/^NHÀ THẦU (GIÁM SÁT )?KHẢO SÁT$|^PHÒNG THÍ NGHIỆM$/.test(role)) continue;
     out[/GSKS|giám sát/i.test(role) ? 'signSupervisor' : 'signSurveyor'] = ps[ps.length - 1];
   }
   return out;
